@@ -209,13 +209,18 @@ export function AutomationPanel({ project, role }: { project: Project; role?: Or
   const ready = prepared.filter(scenario => selected.has(scenario.id));
   const canRun = project.status === 'READY' && environments.length > 0 && ready.length > 0 && !listError && !onlyQuality;
   const browserSuite = canRun ? ready : [];
+  // Mismo filtro que "canRun" pero sin el estado del proyecto: cuenta lo que ya está listo y
+  // entra en la vista actual, aunque el proyecto en Borrador todavía no deje ejecutarlo.
+  const browserCountable = environments.length > 0 && ready.length > 0 && !listError && !onlyQuality;
   const qualityEligibility = selectedQualityRows.map(row => ({
     ...row, problem: qualityExecutionProblem(row.scenario, project, role),
   }));
   const blockedQuality = qualityEligibility.filter(({ origin, problem }) => origin.automation.prepared && problem);
-  const runnableQualityCount = project.status === 'READY'
-    ? qualityEligibility.filter(({ problem }) => !problem).length : 0;
-  const suiteCount = browserSuite.length + runnableQualityCount;
+  const eligibleQualityCount = qualityEligibility.filter(({ problem }) => !problem).length;
+  const runnableQualityCount = project.status === 'READY' ? eligibleQualityCount : 0;
+  // El contador siempre refleja lo que ya está generado y seleccionado, aunque todavía no se pueda
+  // ejecutar (por ejemplo con el proyecto en Borrador); solo "disabled" depende de si se puede correr.
+  const suiteCount = (browserCountable ? ready.length : 0) + eligibleQualityCount;
   const pendingQuality = selectedQualityRows.filter(({ origin }) => !origin.automation.prepared);
   const generationDisabled = busy || ((!!listError || ready.length === selectedScenarios.length) && pendingQuality.length === 0);
 
@@ -319,7 +324,7 @@ export function AutomationPanel({ project, role }: { project: Project; role?: Or
         ? 'Genera código para los escenarios seleccionados y revisa la configuración antes de ejecutar.'
         : 'Genera y ejecuta el código de los escenarios seleccionados.'}
       actions={<>{canRunSuite && runner && <button type="button"
-        disabled={runner.stopping || (!runner.hasSuite && (busy || suiteCount === 0))}
+        disabled={runner.stopping || (!runner.hasSuite && (busy || suiteCount === 0 || (!canRun && runnableQualityCount === 0)))}
         onClick={() => runner.open(browserSuite, selectedQualityRows.map(({ scenario }) => scenario), {
           scenarios: project.status === 'READY' && environments.length > 0 && !listError ? prepared : [],
           qualityScenarios: qualityItems,
