@@ -241,7 +241,10 @@ export function ExecutionReport({ project, canExplainFailures }: { project: Proj
         <section className="run-report-filters" aria-label="Filtros del reporte">
           <div><label className="run-report-search"><Search size={14} /><input ref={search} type="search" aria-label="Buscar ejecuciones" placeholder="Filtrar por escenario, ID, etiqueta o error…" value={query} onChange={event => setQuery(event.target.value)} /><kbd>Ctrl K</kbd></label>
             <div className="run-report-views" role="group" aria-label="Vista del reporte"><span>Vista:</span>{([['table', 'Ejecuciones'], ['timeline', 'Cronología'], ['matrix', 'Matriz']] as const).map(([id, label]) =>
-              <button type="button" key={id} aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>)}</div></div>
+              <button type="button" key={id} aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>)}</div>
+            <div className="run-report-views" role="group" aria-label="Alcance del reporte"><span>Alcance:</span>{([['latest', 'Últimas'], ['all', 'Todas']] as const).map(([value, label]) =>
+              <button type="button" key={value} aria-pressed={value === 'latest' ? showLatest : scope === 'all'}
+                onClick={() => { setScope(value); setDetailId(null); }}>{label}</button>)}</div></div>
           <div className="run-report-filter-row">
             {availableTags.length > 0 && <details ref={tagMenu} className="run-report-tag-menu">
               <summary aria-label="Filtrar por etiqueta actual del escenario">

@@ -441,7 +441,7 @@ function FindingDetailDialog({ finding, onClose, projectId, onClarified }: {
         {affected.length > 0 && <>
           <p>Escenarios que requieren revisión</p>
           <ul>{affected.map(scenario => <li key={scenario.id}>
-            <a href={'/projects/' + projectId + '/scenarios/' + scenario.id}>{scenario.title}</a>
+            <a href={'/projects/' + projectId + '/escenarios/' + scenario.id}>{scenario.title}</a>
           </li>)}</ul>
         </>}
       </div>}

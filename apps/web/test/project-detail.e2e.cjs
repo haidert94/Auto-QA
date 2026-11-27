@@ -2486,11 +2486,13 @@ async function verifyRunReport(page, screenshots) {
   await reportsTab.click();
   const section = page.getByRole('region', { name: 'Reporte de ejecuciones', exact: true });
   const table = section.getByRole('table', { name: 'Ejecuciones registradas', exact: true });
-  const selector = page.getByLabel('Ejecución del reporte', { exact: true });
+  const scopeGroup = section.getByRole('group', { name: 'Alcance del reporte', exact: true });
+  const scopeLatest = scopeGroup.getByRole('button', { name: 'Últimas', exact: true });
+  const scopeAll = scopeGroup.getByRole('button', { name: 'Todas', exact: true });
   const filter = section.getByRole('group', { name: 'Estado de ejecución' });
   await expect(page.getByRole('button', { name: 'Actualizar reporte', exact: true })).toHaveCount(0);
   const search = section.getByRole('searchbox', { name: 'Buscar ejecuciones' });
-  await expect(selector).toHaveValue('latest');
+  await expect(scopeLatest).toHaveAttribute('aria-pressed', 'true');
   await expect(table.getByRole('row')).toHaveCount(3);
   await expect(filter.getByRole('button', { name: 'Todos (2)', exact: true })).toBeVisible();
   const retry = {
@@ -2515,7 +2517,7 @@ async function verifyRunReport(page, screenshots) {
     reportRuns.pop();
   }
   await reopenReport();
-  await selector.selectOption('all');
+  await scopeAll.click();
   await expect(table.getByRole('row')).toHaveCount(8);
   await expect(section.getByRole('region', { name: 'Tasa de éxito', exact: true }).getByText('25%', { exact: true })).toBeVisible();
   await expect(section.getByRole('region', { name: 'Tiempo registrado', exact: true }).getByText('4.6 s', { exact: true })).toBeVisible();
@@ -2533,11 +2535,11 @@ async function verifyRunReport(page, screenshots) {
   await filter.getByRole('button', { name: 'Fallidos (2)', exact: true }).click();
   await expect(table.getByRole('row')).toHaveCount(3);
   await filter.getByRole('button', { name: 'Todos (7)', exact: true }).click();
-  await page.getByLabel('Ejecución del reporte', { exact: true }).selectOption(reportRuns[3].id);
+  await section.getByRole('button', { name: 'Seleccionar ejecución ' + reportRuns[3].id.slice(0, 8), exact: true }).click();
   await expect(section.getByRole('region', { name: 'Tiempo registrado', exact: true }).getByText('0 ms', { exact: true })).toBeVisible();
-  await page.getByLabel('Ejecución del reporte', { exact: true }).selectOption(reportRuns[4].id);
+  await section.getByRole('button', { name: 'Seleccionar ejecución ' + reportRuns[4].id.slice(0, 8), exact: true }).click();
   await expect(section.getByRole('region', { name: 'Tasa de éxito', exact: true }).getByText('Sin resultados', { exact: true })).toBeVisible();
-  await page.getByLabel('Ejecución del reporte', { exact: true }).selectOption('all');
+  await scopeAll.click();
   await table.getByRole('row').filter({ hasText: reportRuns[1].id.slice(0, 8) }).getByRole('button', { name: 'Callback rechazado', exact: true }).click();
   const detail = section.getByRole('region', { name: 'Detalle de ejecución', exact: true });
   await detail.getByText('Ver mensaje de error', { exact: true }).click();
@@ -2580,10 +2582,9 @@ async function verifyRunReport(page, screenshots) {
   firstCanceled.status = 'CANCELED';
   firstCanceled.errorCode = 'canceled-by-user';
   await expect(firstHistoryItem).toHaveCount(0, { timeout: 12000 });
-  await expect(selector).toHaveValue('latest');
-  await expect(selector.locator('option').filter({ hasText: firstCanceled.id.slice(0, 8) })).toHaveCount(0);
+  await expect(scopeLatest).toHaveAttribute('aria-pressed', 'true');
   await expect(detail).toHaveCount(0);
-  await selector.selectOption('all');
+  await scopeAll.click();
   await expect(table.getByText(firstCanceled.id.slice(0, 8), { exact: true })).toHaveCount(0);
   await expect(table.getByText(secondCanceled.id.slice(0, 8), { exact: true })).toBeVisible();
   await exportTrigger.click();
@@ -2761,8 +2762,13 @@ async function verifyQuality(page, screenshots) {
   await expect(health.getByRole('img', { name: 'ICSP: 88 de 100', exact: true })).toBeVisible();
   await expect(preparation.getByText('7 requisitos verificables · 2 ambiguos o pendientes.', { exact: true })).toBeVisible();
   await expect(preparation.locator('.quality-document-counts dd')).toHaveText(['1', '3', '2', '1']);
-  await health.getByText('Escenarios inestables (1)', { exact: true }).click();
-  await expect(health.getByText('Tiene resultados distintos en la ventana.', { exact: true })).toBeVisible();
+  const unstableGap = health.getByRole('button', { name: 'Abrir detalle de Escenarios inestables', exact: true });
+  await expect(unstableGap.locator('dd')).toHaveText('1');
+  await unstableGap.click();
+  const gapModal = page.getByRole('dialog', { name: 'Escenarios inestables', exact: true });
+  await expect(gapModal.getByText('Tiene resultados distintos en la ventana.', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(gapModal).toHaveCount(0);
   await expect(panel.getByRole('region', { name: 'Histórico IPA', exact: true }).locator('li strong')).toHaveText(['82', '0']);
   await expect(panel.getByRole('link', { name: 'Ver resultados en Reportes →' })).toBeVisible();
   await expect(panel.getByText('Auditorías Lighthouse', { exact: true })).toHaveCount(0);

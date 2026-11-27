@@ -25,7 +25,7 @@ export function IcspGapModal({ projectId, title, kind, items, onClose }: {
 
   const linkFor = (item: IcspGap): string | null => {
     if (kind === 'requirementsWithoutScenario' || item.id.includes(':')) return `/projects/${projectId}#escenarios`;
-    if (kind === 'scenariosNotExecuted' || kind === 'unstableScenarios') return `/projects/${projectId}/scenarios/${item.id}`;
+    if (kind === 'scenariosNotExecuted' || kind === 'unstableScenarios') return `/projects/${projectId}/escenarios/${item.id}`;
     return null;
   };
 
