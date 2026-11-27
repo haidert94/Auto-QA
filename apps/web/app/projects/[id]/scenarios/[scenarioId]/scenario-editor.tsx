@@ -4,10 +4,10 @@ import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import type { OrgRole } from '../../../../autoqa-server';
 import { can } from '../../../../permissions';
-import { isManualScenario, MANUAL_SCENARIO_MESSAGE } from '../../scenario-presentation';
+import { isManualScenario, MANUAL_SCENARIO_MESSAGE } from '../../_escenarios/scenario-presentation';
 
-import type { ScenarioStep } from '../../scenario-card';
-import { saveScenarioSteps, scenarioStepDrafts, ScenarioStepsEditor, type ScenarioStepSource } from '../../scenario-steps-editor';
+import type { ScenarioStep } from '../../_escenarios/scenario-card';
+import { saveScenarioSteps, scenarioStepDrafts, ScenarioStepsEditor, type ScenarioStepSource } from '../../_escenarios/scenario-steps-editor';
 
 export type Scenario = {
   id: string;

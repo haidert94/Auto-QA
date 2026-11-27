@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { accountFetch } from '../../../autoqa-server';
 import { AppPageHeading } from '../../../app-page-heading';
 
-import type { ScenarioInsights } from '../scenario-insights';
+import type { ScenarioInsights } from '../_escenarios/scenario-insights';
 
 export const dynamic = 'force-dynamic';
 

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { OrgRole } from '../../../autoqa-server';
 import { can } from '../../../permissions';
-import { QualityResultsLink } from '../quality-results-link';
+import { QualityResultsLink } from '../_calidad/quality-results-link';
 
 type EnvironmentOption = { id: string; type: string | null; baseUrl: string | null };
 

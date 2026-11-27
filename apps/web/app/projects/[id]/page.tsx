@@ -2,14 +2,14 @@ import { accountFetch, requireAccount, type OrgRole } from '../../autoqa-server'
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { type Project } from '../onboarding';
-import { AutomationPanel } from './automation-panel';
-import { DataTab } from './data-tab';
-import { ExecutionReport } from './execution-report';
-import { ExplorationPanel, type Environment as PanelEnvironment } from './exploration-panel';
-import { IPA_AUTOMATION_THRESHOLD, type IpaSummary } from './ipa-hero';
-import { ProjectTabs } from './project-tabs';
-import { ScenariosPanel } from './scenarios-panel';
-import { QualityPanel } from './quality-panel';
+import { AutomationPanel } from './_automatizacion/automation-panel';
+import { DataTab } from './_datos/data-tab';
+import { ExecutionReport } from './_reporte/execution-report';
+import { ExplorationPanel, type Environment as PanelEnvironment } from './_exploracion/exploration-panel';
+import { IPA_AUTOMATION_THRESHOLD, type IpaSummary } from './_compartido/ipa-hero';
+import { ProjectTabs } from './_compartido/project-tabs';
+import { ScenariosPanel } from './_escenarios/scenarios-panel';
+import { QualityPanel } from './_calidad/quality-panel';
 import { can } from '../../permissions';
 
 export const dynamic = 'force-dynamic';

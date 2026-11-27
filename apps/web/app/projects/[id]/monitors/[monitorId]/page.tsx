@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { accountFetch } from '../../../../autoqa-server';
-import { QualityResultsLink } from '../../quality-results-link';
+import { QualityResultsLink } from '../../_calidad/quality-results-link';
 
 type Monitor = {
   id: string; name: string; url: string; active: boolean;

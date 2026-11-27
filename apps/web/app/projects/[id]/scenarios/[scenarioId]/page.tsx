@@ -4,8 +4,8 @@ import { defaultScenarioBrowser } from '../../../../../../api/src/scenarios/play
 import { accountFetch, requireAccount, type OrgRole } from '../../../../autoqa-server';
 import { RunsPanel, type EnvironmentOption } from './runs-panel';
 import { scenarioRunEnvironmentError } from '../../../onboarding';
-import { isManualScenario } from '../../scenario-presentation';
-import type { ScenarioStepSource } from '../../scenario-steps-editor';
+import { isManualScenario } from '../../_escenarios/scenario-presentation';
+import type { ScenarioStepSource } from '../../_escenarios/scenario-steps-editor';
 import { ScenarioEditor, type RequirementOption, type Scenario } from './scenario-editor';
 
 export const dynamic = 'force-dynamic';
