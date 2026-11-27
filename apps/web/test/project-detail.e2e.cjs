@@ -1743,7 +1743,8 @@ async function verifyManualScenario(page) {
   try {
     await page.reload();
     await page.getByRole('tab', { name: 'Escenarios (' + (automatic.length + 1) + ')', exact: true }).click();
-    await page.getByRole('button', { name: '@manual (1)', exact: true }).click();
+    await page.locator('summary[aria-label="Filtrar por etiqueta"]:visible').click();
+    await page.getByRole('group', { name: 'Opciones de etiqueta' }).getByRole('button', { name: '@manual (1)', exact: true }).click();
     const list = page.getByRole('list', { name: 'Escenarios del proyecto', exact: true });
     await expect(list.locator('.scenario-result')).toHaveCount(1);
     await list.getByRole('button', { name: title, exact: true }).click();
