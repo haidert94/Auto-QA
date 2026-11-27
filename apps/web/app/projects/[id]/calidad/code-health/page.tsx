@@ -1,5 +1,5 @@
 import { notFound, redirect } from 'next/navigation';
-import { requireAccount } from '../../../autoqa-server';
+import { requireAccount } from '../../../../autoqa-server';
 
 export default async function PreviousCodeHealthPage() {
   const account = await requireAccount();

@@ -135,7 +135,7 @@ export function ExplorationPanel({ projectId, environments, project, role }: { p
           </div>
         : <ul className="exploration-list">
             {activeItems.map(item => <li key={item.id}>
-              <Link href={`/projects/${projectId}/explorations/${item.id}`}>
+              <Link href={`/projects/${projectId}/exploracion/${item.id}`}>
                 <span className={`badge badge-${item.status.toLowerCase()}`}>{statusLabel[item.status]}</span>
                 <span className="exploration-url" title={item.startUrl}>{item.startUrl}</span>
                 <span className="exploration-meta">{formatDate(item.queuedAt)}</span>

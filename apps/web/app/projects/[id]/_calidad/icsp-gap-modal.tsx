@@ -48,7 +48,7 @@ export function IcspGapModal({ projectId, title, kind, items, onClose }: {
           </ol>}
       </div>
       <footer>
-        <Link href={`/projects/${projectId}/icsp`} className="quality-detail-link">Ver página completa de ICSP →</Link>
+        <Link href={`/projects/${projectId}/calidad/icsp`} className="quality-detail-link">Ver página completa de ICSP →</Link>
         <button type="button" onClick={onClose}>Cerrar</button>
       </footer>
     </div>

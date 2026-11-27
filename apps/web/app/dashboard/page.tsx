@@ -56,7 +56,7 @@ export default async function Dashboard() {
             <span className="dashboard-project-title">{p.name}</span>
             {p.status === 'READY'
               ? <Link href={`/projects/${p.id}#datos`} className="button-like secondary">Abrir proyecto →</Link>
-              : <Link href={`/projects/${p.id}/automate`} className="button-like secondary">Iniciar wizard →</Link>}
+              : <Link href={`/projects/${p.id}/automatizacion/automate`} className="button-like secondary">Iniciar wizard →</Link>}
           </div>
         </li>)}
       </ul>

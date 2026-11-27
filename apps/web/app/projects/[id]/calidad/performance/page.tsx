@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
-import { accountFetch, requireAccount, type OrgRole } from '../../../autoqa-server';
-import { AppPageHeading } from '../../../app-page-heading';
+import { accountFetch, requireAccount, type OrgRole } from '../../../../autoqa-server';
+import { AppPageHeading } from '../../../../app-page-heading';
 import { PerformancePanel } from './performance-panel';
 
 type Environment = { id: string; type: string | null; baseUrl: string | null; authorizationConfirmed?: boolean; readOnly?: boolean };

@@ -1,9 +1,9 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { accountFetch } from '../../../autoqa-server';
-import { AppPageHeading } from '../../../app-page-heading';
+import { accountFetch } from '../../../../autoqa-server';
+import { AppPageHeading } from '../../../../app-page-heading';
 
-import type { ScenarioInsights } from '../_escenarios/scenario-insights';
+import type { ScenarioInsights } from '../../_escenarios/scenario-insights';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,7 +45,7 @@ export default async function PageObjectsPage({ params }: { params: Promise<{ id
           <div className="quality-duplicate-head"><strong>«{group.canonicalText}»</strong>
             <span>{group.occurrences.length} pendientes · {group.scenarioCount} escenarios en total</span></div>
           <ul>{group.occurrences.map(occurrence => <li key={`${occurrence.scenarioId}-${occurrence.ordinal}`}>
-            <Link href={`/projects/${id}/scenarios/${occurrence.scenarioId}`}>{occurrence.scenarioTitle}</Link>
+            <Link href={`/projects/${id}/escenarios/${occurrence.scenarioId}`}>{occurrence.scenarioTitle}</Link>
             <small>paso {occurrence.ordinal}: {occurrence.text}</small></li>)}</ul>
         </li>)}</ol>}
     </section>
@@ -57,7 +57,7 @@ export default async function PageObjectsPage({ params }: { params: Promise<{ id
         <div className="quality-duplicate-head"><strong>«{group.canonicalText}»</strong>
           <span>{group.occurrences.length} pendientes · {group.scenarioCount} escenarios en total</span></div>
         <ul>{group.occurrences.map(occurrence => <li key={`${occurrence.scenarioId}-${occurrence.ordinal}`}>
-          <Link href={`/projects/${id}/scenarios/${occurrence.scenarioId}`}>{occurrence.scenarioTitle}</Link>
+          <Link href={`/projects/${id}/escenarios/${occurrence.scenarioId}`}>{occurrence.scenarioTitle}</Link>
           <small>paso {occurrence.ordinal}: {occurrence.text}</small></li>)}</ul>
       </li>)}</ol>
     </section>}

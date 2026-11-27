@@ -77,7 +77,7 @@ export function RunDetail({ run, projectId, onClose, explainFailure }: {
         <EvidenceAction projectId={projectId} run={run} result={result} explainFailure={explainFailure} />
       </li>)}</ul>
       {!run.results.length && <p className="muted">Esta ejecución aún no tiene resultados registrados.</p>}
-      {run.scenarioId && <Link className="run-report-detail__link" href={`/projects/${projectId}/scenarios/${run.scenarioId}`}><ExternalLink size={13} />Abrir escenario y ejecuciones</Link>}
+      {run.scenarioId && <Link className="run-report-detail__link" href={`/projects/${projectId}/escenarios/${run.scenarioId}`}><ExternalLink size={13} />Abrir escenario y ejecuciones</Link>}
     </div>
   </section>;
 }

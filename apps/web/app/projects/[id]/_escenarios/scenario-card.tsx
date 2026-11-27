@@ -128,7 +128,7 @@ export function ScenarioCard({ projectId, scenario, scenarios, requirements, onC
       <li className="scenario-card">
         <header className="scenario-card__head">
           <div style={{ flex: 1 }}>
-            <h3><Link href={`/projects/${projectId}/scenarios/${scenario.id}`}>{scenario.title}</Link></h3>
+            <h3><Link href={`/projects/${projectId}/escenarios/${scenario.id}`}>{scenario.title}</Link></h3>
             <p className="muted">
               <small>ID <code>{scenario.caseCode ?? scenario.id.slice(0, 8)}</code></small>
               {scenario.requirement && <> · <small>Requisito{scenario.requirement.externalKey

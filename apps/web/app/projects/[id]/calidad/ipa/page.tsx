@@ -1,8 +1,8 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { accountFetch } from '../../../autoqa-server';
-import { AppPageHeading } from '../../../app-page-heading';
-import { IpaHero } from '../_compartido/ipa-hero';
+import { accountFetch } from '../../../../autoqa-server';
+import { AppPageHeading } from '../../../../app-page-heading';
+import { IpaHero } from '../../_compartido/ipa-hero';
 
 type Anchor = {
   kind: 'environment' | 'document' | 'version' | 'finding' | 'requirement';

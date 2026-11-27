@@ -156,9 +156,9 @@ export function QualityPanel({ project, role }: { project: Project; role?: OrgRo
       actions={<><details ref={exportMenu} className="quality-export"><summary><Download size={14} />Exportar informe</summary><div>
         <button type="button" disabled={exporting || !canGenerate} onClick={() => void exportJson()}>{exporting ? 'Exportando…' : 'Descargar informe JSON'}</button>
         <button type="button" disabled={exporting || !canGenerate} onClick={() => void printReport()}>Imprimir / Guardar como PDF</button>
-        {canGenerate && <Link href={`/projects/${project.id}/report`}>Abrir informe consolidado</Link>}
+        {canGenerate && <Link href={`/projects/${project.id}/reporte`}>Abrir informe consolidado</Link>}
         {exportNotice && <small>{exportNotice}</small>}</div></details>
-        <Link className="button-like" href={`/projects/${project.id}/performance`}>Configurar auditoría <ArrowRight size={14} /></Link></>} />, header.element)}
+        <Link className="button-like" href={`/projects/${project.id}/calidad/performance`}>Configurar auditoría <ArrowRight size={14} /></Link></>} />, header.element)}
     {exportError && <p className="quality-message error" role="alert">{exportError}</p>}
     <div className="quality-update"><p>Los índices se consultan con la información registrada. Actualizar no inicia pruebas ni auditorías externas.</p>
       <button type="button" className="secondary" disabled={loading} onClick={() => setRefresh(value => value + 1)}><RefreshCw size={13} />Actualizar evaluación</button></div>
@@ -175,7 +175,7 @@ export function QualityPanel({ project, role }: { project: Project; role?: OrgRo
           </li>)}</ol>
           {preparation.documents && <dl className="quality-document-counts">{Object.entries(preparation.documents).map(([key, count]) => <div key={key}><dt>{({ declared: 'Declarados', uploaded: 'Cargados', processed: 'Procesados', validated: 'Validados' } as Record<string, string>)[key]}</dt><dd>{count}</dd></div>)}</dl>}
           {preparation.blockers?.length ? <div className="quality-attention"><strong>Bloqueos</strong><ul>{preparation.blockers.map((item, i) => <li key={i}>{item}</li>)}</ul></div> : null}
-          <Link className="quality-detail-link" href={`/projects/${project.id}/ipa`}>Ver evaluación IPA y sus fuentes →</Link></div>}
+          <Link className="quality-detail-link" href={`/projects/${project.id}/calidad/ipa`}>Ver evaluación IPA y sus fuentes →</Link></div>}
       </EvaluationCard>
       <EvaluationCard index="02" title="Índice Compuesto de Salud del Producto (ICSP)" badge={health ? hasResults ? `Evaluado (${health.score}/100)` : 'Sin resultados de ejecución' : icsp.loading ? 'Consultando' : 'Sin evaluación'}>
         {icsp.loading ? <p className="quality-message" role="status">Consultando ICSP…</p> : icsp.error ? <div className="quality-message" role="alert"><p className="error">{icsp.error}</p><button type="button" className="secondary" onClick={() => setRefresh(value => value + 1)}>Reintentar ICSP</button></div>
@@ -198,7 +198,7 @@ export function QualityPanel({ project, role }: { project: Project; role?: OrgRo
             <dt>{title}</dt><dd>{health.gaps[key].length}</dd>
           </button>)}</dl>
           {health.gaps.requirementsWithoutScenario.length > 0 && <p className="muted">Los requisitos por cubrir todavía necesitan una prueba asociada. Consulta las ambigüedades en Análisis documental.</p>}
-          <Link className="quality-detail-link" href={`/projects/${project.id}/icsp`}>Ver dimensiones e histórico de ICSP →</Link></div>}
+          <Link className="quality-detail-link" href={`/projects/${project.id}/calidad/icsp`}>Ver dimensiones e histórico de ICSP →</Link></div>}
       </EvaluationCard>
     </div>
     <div className="quality-grid">
@@ -235,7 +235,7 @@ export function QualityPanel({ project, role }: { project: Project; role?: OrgRo
               {hasSteps && <p>{data.steps} pasos revisados · {deviations} grupos pendientes con pasos en 3 o más escenarios.</p>}
               {!!data.sharedSteps && <p>{data.sharedSteps} pasos compartidos por varios escenarios.</p>}
             </div></div>
-            {data.groups.length > 0 && <Link className="quality-detail-link" href={`/projects/${project.id}/page-objects`}>Ver pasos repetidos pendientes →</Link>}
+            {data.groups.length > 0 && <Link className="quality-detail-link" href={`/projects/${project.id}/calidad/page-objects`}>Ver pasos repetidos pendientes →</Link>}
           </div>}
       </EvaluationCard>;
     })()}

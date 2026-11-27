@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { accountFetch } from '../../../autoqa-server';
+import { accountFetch } from '../../../../autoqa-server';
 import { AutomateWizard } from './automate-wizard';
 
 export const dynamic = 'force-dynamic';

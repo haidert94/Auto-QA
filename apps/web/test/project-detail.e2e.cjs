@@ -681,7 +681,7 @@ async function verifyPostmanLoadImport(page, website) {
   };
   const originalRequests = loadRequests.length;
   try {
-    await page.goto(website + "/projects/" + projectId + "/load");
+    await page.goto(website + "/projects/" + projectId + "/automatizacion/load");
     await input.setInputFiles({ name: 'collection.json', mimeType: 'application/json', buffer: Buffer.from('{') });
     await expect(page.getByRole('alert').getByText('El archivo no contiene JSON válido.')).toBeVisible();
     await input.setInputFiles({ name: 'collection.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)) });
@@ -1035,9 +1035,9 @@ async function verifyQualityScenarios(page) {
   };
   qualityReviewKind = 'load';
   qualityScenarioRows = [
-    fixture('availability', 'Disponibilidad del catálogo', ['@disponibilidad'], 'Última respuesta HTTP 204.', '/projects/' + projectId + '/monitors'),
-    fixture('lighthouse', 'Medir la carga del catálogo', ['@performance', '@lighthouse'], 'Puntuación de rendimiento 94/100.', '/projects/' + projectId + '/performance'),
-    fixture('load', 'Carga del catálogo', ['@performance', '@carga'], '80 solicitudes.', '/projects/' + projectId + '/load'),
+    fixture('availability', 'Disponibilidad del catálogo', ['@disponibilidad'], 'Última respuesta HTTP 204.', '/projects/' + projectId + '/automatizacion/monitors'),
+    fixture('lighthouse', 'Medir la carga del catálogo', ['@performance', '@lighthouse'], 'Puntuación de rendimiento 94/100.', '/projects/' + projectId + '/calidad/performance'),
+    fixture('load', 'Carga del catálogo', ['@performance', '@carga'], '80 solicitudes.', '/projects/' + projectId + '/automatizacion/load'),
     fixture('ux', 'Revisar usabilidad del catálogo', ['@ux'], '2 hallazgos registrados.'),
   ];
 
@@ -2565,7 +2565,7 @@ async function verifyRunReport(page, screenshots) {
   await expect(page.getByRole('link', { name: /Abrir reporte consolidado/ })).toHaveCount(0);
   const consolidated = await page.context().newPage();
   try {
-    await consolidated.goto(new URL('/projects/' + projectId + '/report', page.url()).href);
+    await consolidated.goto(new URL('/projects/' + projectId + '/reporte', page.url()).href);
     await expect(consolidated.getByRole('alert').filter({ hasText: 'El reporte estará disponible cuando finalicen las ejecuciones del proyecto.' })).toBeVisible();
     await expect(consolidated.getByRole('link', { name: 'Descargar JSON' })).toHaveCount(0);
   } finally {
@@ -2703,7 +2703,7 @@ async function verifyAutomationValidation(page, website) {
 
 async function verifyCodeHealth(page, website) {
   const privatePage = '/admin/salud-del-codigo';
-  const previousPage = '/projects/' + projectId + '/code-health';
+  const previousPage = '/projects/' + projectId + '/calidad/code-health';
   const menu = page.getByLabel('Menú de la cuenta', { exact: true });
   const entry = page.getByRole('link', { name: 'Salud del código', exact: true });
   const validationApi = '**/api/projects/*/automation-validations';
@@ -2765,7 +2765,7 @@ async function verifyQuality(page, screenshots) {
   await expect(panel.getByRole('region', { name: 'Histórico IPA', exact: true }).locator('li strong')).toHaveText(['82', '0']);
   await expect(panel.getByRole('link', { name: 'Ver resultados en Reportes →' })).toBeVisible();
   await expect(panel.getByText('Auditorías Lighthouse', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Configurar auditoría', exact: true })).toHaveAttribute('href', `/projects/${projectId}/performance`);
+  await expect(page.getByRole('link', { name: 'Configurar auditoría', exact: true })).toHaveAttribute('href', `/projects/${projectId}/calidad/performance`);
   await page.setViewportSize({ width: 1170, height: 1000 });
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: join(screenshots, 'project-quality-desktop.png'), fullPage: true, animations: 'disabled' });
@@ -2943,7 +2943,7 @@ async function verifyDeleteScenarios(page) {
     await expect(tab.getByRole('button', { name: cases[1].title, exact: true })).toHaveCount(0);
     assert.equal(scenarioRuns.length, 0);
 
-    await page.goto(new URL(`/projects/${projectId}/scenarios/${cases[2].id}`, page.url()).href);
+    await page.goto(new URL(`/projects/${projectId}/escenarios/${cases[2].id}`, page.url()).href);
     page.once('dialog', async dialog => {
       assert.match(dialog.message(), /este escenario y sus ejecuciones/);
       await dialog.accept();

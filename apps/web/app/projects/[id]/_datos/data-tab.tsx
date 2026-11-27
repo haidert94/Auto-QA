@@ -207,10 +207,10 @@ export function DataTab({ project: initial, ipa, role }: { project: Project; ipa
     <aside className="project-overview__aside" aria-label="Preparación y diagnóstico del proyecto">
       <section className="detail-card detail-ipa">
         {ipa ? <><IpaHero ipa={ipa} subtitle="Evaluación estructural del proyecto registrado." />
-          <Link className="detail-audit" href={`/projects/${project.id}/ipa`}>Ver auditoría completa de IPA <span>→</span></Link></>
+          <Link className="detail-audit" href={`/projects/${project.id}/calidad/ipa`}>Ver auditoría completa de IPA <span>→</span></Link></>
           : <><header className="detail-card__head"><h2>Índice de Preparación para Automatización (IPA)</h2></header>
             <div className="detail-card__body"><p className="muted">No se pudo consultar la evaluación. No hay una puntuación disponible.</p>
-              <Link href={`/projects/${project.id}/ipa`}>Consultar IPA →</Link></div></>}
+              <Link href={`/projects/${project.id}/calidad/ipa`}>Consultar IPA →</Link></div></>}
       </section>
       <AnalysisCard report={report} documents={documents ?? []}
         projectId={can(role, 'document.upload') ? project.id : undefined}

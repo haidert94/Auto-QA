@@ -2,9 +2,9 @@
 
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
-import type { OrgRole } from '../../../autoqa-server';
-import { can } from '../../../permissions';
-import { QualityResultsLink } from '../_calidad/quality-results-link';
+import type { OrgRole } from '../../../../autoqa-server';
+import { can } from '../../../../permissions';
+import { QualityResultsLink } from '../../_calidad/quality-results-link';
 
 type EnvironmentOption = { id: string; type: string | null; baseUrl: string | null };
 
@@ -126,7 +126,7 @@ export function MonitorsPanel({ projectId, environments, role }: { projectId: st
                 Alerta a: {m.notifyEmails.join(', ')}
               </p>}
               <div className="actions">
-                <Link href={`/projects/${projectId}/monitors/${m.id}`}>Ver configuración →</Link>
+                <Link href={`/projects/${projectId}/automatizacion/monitors/${m.id}`}>Ver configuración →</Link>
                 {canUpdate && <button type="button" className="secondary" onClick={() => toggle(m.id, m.active)}>
                   {m.active ? 'Pausar' : 'Reactivar'}
                 </button>}

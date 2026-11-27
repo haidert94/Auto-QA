@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { accountFetch } from '../../../../autoqa-server';
-import { QualityResultsLink } from '../../_calidad/quality-results-link';
+import { accountFetch } from '../../../../../autoqa-server';
+import { QualityResultsLink } from '../../../_calidad/quality-results-link';
 
 type Monitor = {
   id: string; name: string; url: string; active: boolean;
@@ -18,14 +18,14 @@ export default async function MonitorDetailPage({ params }: { params: Promise<{ 
   if (response?.status === 404) notFound();
   if (!response?.ok) {
     return <section className="panel">
-      <p><Link href={`/projects/${id}/monitors`}>← Monitores</Link></p>
+      <p><Link href={`/projects/${id}/automatizacion/monitors`}>← Monitores</Link></p>
       <p className="error" role="alert">No se pudo cargar el monitor.</p>
     </section>;
   }
   const monitor: Monitor = await response.json();
 
   return <section className="panel">
-    <p><Link href={`/projects/${id}/monitors`}>← Monitores</Link></p>
+    <p><Link href={`/projects/${id}/automatizacion/monitors`}>← Monitores</Link></p>
     <h1>{monitor.name}</h1>
     <p className="muted">
       <code>{monitor.url}</code> · cada {monitor.intervalMinutes} min · timeout {monitor.timeoutMs} ms

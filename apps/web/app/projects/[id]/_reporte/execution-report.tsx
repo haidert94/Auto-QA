@@ -275,7 +275,7 @@ export function ExecutionReport({ project, canExplainFailures }: { project: Proj
               <ScenarioPagination label="Paginación del reporte" {...pagination} />
             </>}
           <p className="run-report-data-note">Las etiquetas corresponden a la configuración actual de cada escenario.</p>
-          {canGenerate && <Link className="run-report-consolidated" href={`/projects/${project.id}/report`}>Abrir reporte consolidado de calidad →</Link>}
+          {canGenerate && <Link className="run-report-consolidated" href={`/projects/${project.id}/reporte`}>Abrir reporte consolidado de calidad →</Link>}
         </div><aside className="run-report-aside" aria-label="Historial y detalle de ejecuciones">
           {detail && <RunDetail run={detail} projectId={project.id} explainFailure={canExplainFailures ? explainFailure : undefined} onClose={() => { setDetailId(null); setScope('latest'); }} />}
           <section className="run-report-history"><header><h2>Ejecuciones recientes</h2></header>

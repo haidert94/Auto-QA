@@ -1,9 +1,9 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import type { OrgRole } from '../../../autoqa-server';
-import { can } from '../../../permissions';
-import { QualityResultsLink } from '../_calidad/quality-results-link';
+import type { OrgRole } from '../../../../autoqa-server';
+import { can } from '../../../../permissions';
+import { QualityResultsLink } from '../../_calidad/quality-results-link';
 
 type EnvironmentOption = { id: string; type: string | null; baseUrl: string | null };
 

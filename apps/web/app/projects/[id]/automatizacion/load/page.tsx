@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { accountFetch, requireAccount, type OrgRole } from '../../../autoqa-server';
+import { accountFetch, requireAccount, type OrgRole } from '../../../../autoqa-server';
 import { LoadPanel } from './load-panel';
 
 type Environment = { id: string; type: string | null; baseUrl: string | null; authorizationConfirmed?: boolean };
