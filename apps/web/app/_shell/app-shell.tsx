@@ -1,4 +1,4 @@
-import { requireAccount, type Account } from './autoqa-server';
+import { requireAccount, type Account } from '../autoqa-server';
 import { AppNav } from './app-nav';
 
 // Envuelve cualquier página firmada: fuerza sesión y añade la navegación

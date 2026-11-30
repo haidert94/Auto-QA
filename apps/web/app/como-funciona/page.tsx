@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { CommercialShell, FaqSection, WorkflowSection } from '../commercial';
+import { CommercialShell, FaqSection, WorkflowSection } from '../_comercial/commercial';
 import { setting } from '../autoqa-server';
 
 export const dynamic = 'force-dynamic';

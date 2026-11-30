@@ -7,7 +7,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { accessModes, environmentTypes, type Project } from '../../onboarding';
 import { categoryLabels, documentRequest, fileSize, type Report, type SavedDocument } from '../../document-client';
 import { AnalysisCard } from './analysis-card';
-import { ProjectForm } from '../../project-form';
+import { ProjectForm } from '../../_componentes/project-form';
 import { IpaHero, type IpaSummary } from '../_compartido/ipa-hero';
 import { EnvironmentsDialog } from '../_compartido/environments-dialog';
 import { DocumentsDialog } from './documents-dialog';

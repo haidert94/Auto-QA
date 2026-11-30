@@ -1,4 +1,4 @@
-import type { Report } from './document-client';
+import type { Report } from '../document-client';
 
 const kindLabels: Record<string, string> = {
   USER_STORY: 'Historia de usuario', FUNCTIONAL: 'Requisito funcional',

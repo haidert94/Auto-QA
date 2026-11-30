@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
-import type { Account, Plan } from './autoqa-server';
+import type { Account, Plan } from '../autoqa-server';
 
 type Mode = 'register' | 'login' | 'verify' | 'forgot' | 'reset' | 'resend';
 const labels: Record<Mode, string> = {

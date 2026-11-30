@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { CommercialShell, PricingSection } from '../commercial';
+import { CommercialShell, PricingSection } from '../_comercial/commercial';
 import { listPlans, setting } from '../autoqa-server';
 
 export const dynamic = 'force-dynamic';

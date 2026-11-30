@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 import { environmentTypes, type Environment } from '../../onboarding';
-import { EvaluationCard, Score } from '../../../quality-evaluation-card';
+import { EvaluationCard, Score } from '../../../_compartido/quality-evaluation-card';
 import type { GeneratedCodeHealth } from '../../../../../api/src/quality/generated-code-health';
 import { dateText } from '../_reporte/run-report-data';
 

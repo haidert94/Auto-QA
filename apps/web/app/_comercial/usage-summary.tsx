@@ -1,4 +1,4 @@
-import { accountFetch, type Usage } from './autoqa-server';
+import { accountFetch, type Usage } from '../autoqa-server';
 import { CapabilityStatus } from './plan-comparison';
 
 const number = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 2 });

@@ -1,6 +1,6 @@
 import { notFound, redirect } from 'next/navigation';
-import { AppPageHeading } from '../../app-page-heading';
-import { AppShell } from '../../app-shell';
+import { AppPageHeading } from '../../_shell/app-page-heading';
+import { AppShell } from '../../_shell/app-shell';
 import { accountFetch, requireAccount } from '../../autoqa-server';
 import type { CodeHealthResult } from '../../../../api/src/quality/code-health.service';
 import { CodeHealthDetail, CodeHealthOverview } from './code-health';

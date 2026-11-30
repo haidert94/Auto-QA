@@ -1,4 +1,4 @@
-import { AppShell } from '../app-shell';
+import { AppShell } from '../_shell/app-shell';
 
 export default function OnboardingLayout({ children }: { children: React.ReactNode }) {
   return <AppShell>{children}</AppShell>;

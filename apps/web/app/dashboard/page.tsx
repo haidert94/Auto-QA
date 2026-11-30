@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { accountFetch, requireAccount, type Usage } from '../autoqa-server';
 import type { ProjectSummary } from '../projects/onboarding';
-import { AppPageHeading } from '../app-page-heading';
+import { AppPageHeading } from '../_shell/app-page-heading';
 import { can } from '../permissions';
 
 export const dynamic = 'force-dynamic';

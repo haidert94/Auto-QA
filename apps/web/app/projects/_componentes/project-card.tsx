@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { environmentTypes, statusLabels, type ProjectSummary } from './onboarding';
+import { environmentTypes, statusLabels, type ProjectSummary } from '../onboarding';
 
 const statusBadge: Record<ProjectSummary['status'], string> = {
   DRAFT: 'badge-queued',

@@ -1,8 +1,8 @@
 import Link from 'next/link';
 import { ArrowDown, ArrowRight, ChevronDown, FileText, Link2, ScanLine } from 'lucide-react';
-import { listPlans, setting, type Plan } from './autoqa-server';
+import { listPlans, setting, type Plan } from '../autoqa-server';
 import { PlanCards, PlanComparison } from './plan-comparison';
-import MobileNavigation from './mobile-navigation';
+import MobileNavigation from '../_shell/mobile-navigation';
 
 const navigation = [
   ['Producto', '/producto', '#producto'],

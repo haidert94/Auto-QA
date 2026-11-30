@@ -1,5 +1,5 @@
 import { AlertTriangle, CheckCircle2, ExternalLink, GitBranch, ShieldAlert } from 'lucide-react';
-import { EvaluationCard, Score } from '../../quality-evaluation-card';
+import { EvaluationCard, Score } from '../../_compartido/quality-evaluation-card';
 import type { AlertCounts, AlertDetail, CodeHealthResult, WorkflowRunSummary } from '../../../../api/src/quality/code-health.service';
 
 const alertLabels = {

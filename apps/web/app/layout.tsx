@@ -1,11 +1,11 @@
 import localFont from 'next/font/local';
-import './commercial.css';
-import './style.css';
-import './project-detail.css';
-import './scenario-workspace.css';
-import './automation-workspace.css';
-import './run-report.css';
-import './quality-workspace.css';
+import './_comercial/commercial.css';
+import './_estilos/style.css';
+import './_estilos/project-detail.css';
+import './_estilos/scenario-workspace.css';
+import './_estilos/automation-workspace.css';
+import './_estilos/run-report.css';
+import './_estilos/quality-workspace.css';
 
 const geist = localFont({
   src: './fonts/geist.woff2',

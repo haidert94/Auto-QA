@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { DocumentPanel } from '../../document-panel';
+import { DocumentPanel } from '../../_componentes/document-panel';
 import { documentRequest, extensions, fileFormat, fileLimit, type PendingDocument } from '../../document-client';
 import type { OrgRole } from '../../../autoqa-server';
 

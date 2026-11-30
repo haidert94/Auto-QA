@@ -5,10 +5,10 @@ import {
   ALL_TEST_TYPES, categoryLabels, documentRequest, extensions, fileFormat, fileLimit, fileSize,
   TEST_TYPE_LABELS,
   type Category, type PendingDocument, type Report, type SavedDocument,
-} from './document-client';
+} from '../document-client';
 import { DocumentReport } from './document-report';
-import type { OrgRole } from '../autoqa-server';
-import { can } from '../permissions';
+import type { OrgRole } from '../../autoqa-server';
+import { can } from '../../permissions';
 
 const states = {
   DECLARED: 'Declarado', UPLOADED: 'Cargado', PROCESSED: 'Procesado', VALIDATED: 'Validado',

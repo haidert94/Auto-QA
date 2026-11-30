@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import { accountFetch, requireAccount, type OrgRole } from '../../../../autoqa-server';
-import { AppPageHeading } from '../../../../app-page-heading';
+import { AppPageHeading } from '../../../../_shell/app-page-heading';
 import { can } from '../../../../permissions';
 import { SnapshotButton } from './snapshot-button';
 

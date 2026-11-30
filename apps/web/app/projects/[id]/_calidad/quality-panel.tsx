@@ -12,7 +12,7 @@ import { REPORT_WHILE_RUNNING, REPORT_WITHOUT_RUNS } from '../../../../../api/sr
 import { levelFor, type IpaSummary } from '../_compartido/ipa-hero';
 import { dateText } from '../_reporte/run-report-data';
 import { useScenarioInsights } from '../_escenarios/scenario-insights';
-import { EvaluationCard, Score } from '../../../quality-evaluation-card';
+import { EvaluationCard, Score } from '../../../_compartido/quality-evaluation-card';
 import { AutomationValidationCard } from '../_automatizacion/automation-validation-card';
 import type { OrgRole } from '../../../autoqa-server';
 import { can } from '../../../permissions';
@@ -36,7 +36,7 @@ type Assessment = { id: string; score: number | null; createdAt: string; delta: 
 type Data<T> = { value: T | null; error: string; loading: boolean };
 const pending = <T,>(): Data<T> => ({ value: null, error: '', loading: true });
 
-export { EvaluationCard } from '../../../quality-evaluation-card';
+export { EvaluationCard } from '../../../_compartido/quality-evaluation-card';
 
 export function QualityPanel({ project, role }: { project: Project; role?: OrgRole }) {
   const header = useQualityHeader();

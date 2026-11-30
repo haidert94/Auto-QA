@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { RoleFields } from '../../onboarding-fields';
+import { RoleFields } from '../../_componentes/onboarding-fields';
 import {
   apiProjects, environmentForm, environmentPayload, executionForm, limitFields,
   roleForm, type Project, type RoleForm,

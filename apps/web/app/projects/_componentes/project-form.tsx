@@ -2,14 +2,14 @@
 
 import { useRouter } from 'next/navigation';
 import { DocumentPanel } from './document-panel';
-import { documentRequest, type PendingDocument } from './document-client';
+import { documentRequest, type PendingDocument } from '../document-client';
 import { useState, type FormEvent } from 'react';
-import type { OrgRole } from '../autoqa-server';
+import type { OrgRole } from '../../autoqa-server';
 import { EnvironmentFields, ExecutionFields, RoleFields, TextField } from './onboarding-fields';
 import {
   apiProjects, environmentForm, environmentPayload, executionForm, lines, limitFields,
   roleForm, statusLabels, type Project,
-} from './onboarding';
+} from '../onboarding';
 
 function formValues(project?: Project) {
   const roles = project?.roles.map(roleForm) ?? [];

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { ArrowRight, ChevronDown } from 'lucide-react';
-import type { CapabilityAvailability, Plan, PlanCapability } from './autoqa-server';
-import { browserMinutesLimit } from '../../api/src/commerce/browser-minutes';
+import type { CapabilityAvailability, Plan, PlanCapability } from '../autoqa-server';
+import { browserMinutesLimit } from '../../../api/src/commerce/browser-minutes';
 
 const numeric = new Intl.NumberFormat('es-CO');
 const browserNames: Record<string, string> = { CHROMIUM: 'Chromium', FIREFOX: 'Firefox', WEBKIT: 'WebKit' };

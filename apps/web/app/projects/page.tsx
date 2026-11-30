@@ -1,9 +1,9 @@
 import Link from 'next/link';
 import { accountFetch, requireAccount } from '../autoqa-server';
-import { AppPageHeading } from '../app-page-heading';
+import { AppPageHeading } from '../_shell/app-page-heading';
 import { can } from '../permissions';
 import { type ProjectSummary } from './onboarding';
-import { ProjectCard } from './project-card';
+import { ProjectCard } from './_componentes/project-card';
 
 export const dynamic = 'force-dynamic';
 

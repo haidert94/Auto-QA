@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { CommercialShell, HeroSection, WorkflowSection } from '../commercial';
+import { CommercialShell, HeroSection, WorkflowSection } from '../_comercial/commercial';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {

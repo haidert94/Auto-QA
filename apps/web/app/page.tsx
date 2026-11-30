@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import Commercial from './commercial';
+import Commercial from './_comercial/commercial';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {

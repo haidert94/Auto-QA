@@ -1,5 +1,5 @@
 import { accountFetch, requireAccount } from '../../autoqa-server';
-import { AppPageHeading } from '../../app-page-heading';
+import { AppPageHeading } from '../../_shell/app-page-heading';
 import { MembersPanel } from './members-panel';
 
 type OrgRole = 'OWNER' | 'ADMIN' | 'EDITOR' | 'VIEWER';

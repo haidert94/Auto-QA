@@ -1,11 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
-import { AccountForm, BillingForm, Logout } from '../account-forms';
-import { AppShell } from '../app-shell';
+import { AccountForm, BillingForm, Logout } from '../_comercial/account-forms';
+import { AppShell } from '../_shell/app-shell';
 import { accountFetch, activeStatuses, listPlans, requireAccount } from '../autoqa-server';
-import { CommercialShell } from '../commercial';
-import { UsageSummary } from '../usage-summary';
+import { CommercialShell } from '../_comercial/commercial';
+import { UsageSummary } from '../_comercial/usage-summary';
 
 const flows = {
   registro: ['Crear cuenta', 'register'], login: ['Iniciar sesión', 'login'], verificar: ['Verificar correo', 'verify'],

@@ -4,7 +4,7 @@ import type { ReactNode, Ref } from 'react';
 import {
   accessModes, browserLabels, environmentTypes, limitFields, supportsScenarioWrites,
   type EnvironmentForm, type ExecutionForm, type RoleForm,
-} from './onboarding';
+} from '../onboarding';
 
 export function TextField({ label, value, onChange, maxLength, required, placeholder, multiline }: {
   label: string;
