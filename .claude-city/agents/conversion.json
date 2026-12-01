@@ -1,0 +1,11 @@
+{
+  "name": "Ana",
+  "description": "Ana lidera Datos y coordina la validación de documentos y el análisis de requisitos.",
+  "area": "Datos",
+  "role": "jefe",
+  "scope": "apps/api/src/documents",
+  "color": "#38bdf8",
+  "mode": "read",
+  "model": "haiku",
+  "note": "Ana.md"
+}

@@ -9,6 +9,17 @@ type HttpResponse = { setHeader(name: string, value: string): unknown };
 export class ReportsController {
   constructor(private readonly service: ReportsService) {}
 
+  @Get('work-graph')
+  @Header('Cache-Control', 'no-store')
+  workGraph(
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @CurrentWorkspace() workspace: Workspace,
+    @Res({ passthrough: true }) response: HttpResponse,
+  ) {
+    response.setHeader('Content-Disposition', 'attachment; filename="autoqa-grafo-' + projectId.slice(0, 8) + '.json"');
+    return this.service.workGraph(projectId, workspace);
+  }
+
   @Get('quality')
   @RequiresPlanCapability('BROWSER_TESTS')
   @Header('Cache-Control', 'no-store')

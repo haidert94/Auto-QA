@@ -27,6 +27,7 @@
 .project-detail .project-tabs ul { gap: 2px; }
 .project-detail .project-tabs button { min-height: 34px; padding: 7px 12px; font-family: var(--sans); font-size: 11px; border-radius: 2px; }
 .project-environment-context { display: flex; align-items: center; gap: 7px; padding: 7px 10px; background: var(--surface); border: 1px solid #e9e7e1; color: var(--blue); font: 400 9px/1.5 var(--mono); letter-spacing: .045em; text-transform: uppercase; flex-shrink: 0; }
+.project-work-context { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .project-overview { display: grid; grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .project-overview__main, .project-overview__aside { display: grid; gap: 16px; min-width: 0; }
 .detail-card { border: 1px solid #e9e7e1; border-radius: 4px; background: var(--surface); overflow: hidden; }

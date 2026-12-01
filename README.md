@@ -1,5 +1,9 @@
 # AutoQA
 
+Desde el detalle de un proyecto, **Exportar grafo** descarga un JSON con requisitos, escenarios, rutas observadas y resultados guardados para abrirlos en **Grafo del equipo → Importar grafo de AutoQA** de Claude City. La exportación usa el acceso del proyecto y conserva hasta 64 registros de cada tipo. Las rutas se exportan como rutas relativas al sitio, sin host, consulta ni fragmento.
+
+Claude City actualiza la sección **Contexto del proyecto** de las fichas de agentes a partir de los [requisitos del repositorio](docs/REQUIREMENTS.md) y de los cambios en sus módulos. La [configuración por área](.claude-city/context.json) indica qué requisitos usa cada equipo. Con el conector local abierto, las fichas se actualizan en segundo plano y se pueden incluir en la siguiente revisión de Versionado.
+
 AutoQA registra aplicaciones web autorizadas y su configuración de QA. Esta entrega permite crear, consultar y editar el registro desde una interfaz en español o desde la API. Lee [la visión del producto](docs/PRODUCT_VISION.md), [los requisitos](docs/REQUIREMENTS.md), [la arquitectura](docs/ARCHITECTURE.md), [el modelo de calidad](docs/QUALITY_MODEL.md) y [el roadmap](docs/ROADMAP.md) para conocer el proyecto completo.
 
 ## Arranque en Windows

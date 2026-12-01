@@ -1,0 +1,18 @@
+{
+  "name": "Beto",
+  "description": "Beto lee los documentos ya convertidos e identifica las historias, requisitos, criterios de aceptación y reglas. Si algo queda ambiguo, lo deja disponible para que lo aclares en la pestaña Datos.",
+  "area": "Datos",
+  "role": "subagente",
+  "scope": "apps/api/src/documents",
+  "color": "#c084fc",
+  "mode": "read",
+  "model": "haiku",
+  "routing": [
+    "historias",
+    "criterios de aceptación",
+    "requisitos",
+    "reglas de negocio",
+    "analizar documento"
+  ],
+  "note": "Beto.md"
+}

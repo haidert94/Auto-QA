@@ -10,6 +10,7 @@ import { computeIcsp } from '../icsp/icsp-calculator';
 import { readQualitySuiteActivity } from '../scenarios/quality-suite-activity';
 import { PrismaService } from '../prisma.service';
 import { ACTIVE_RUN_STATUSES, REPORT_WHILE_RUNNING, REPORT_WITHOUT_RUNS } from '../runs/run-report-policy';
+import { exportWorkGraph } from './work-graph';
 
 @Injectable()
 export class ReportsService {
@@ -19,6 +20,10 @@ export class ReportsService {
     private readonly icsp: IcspService,
     @Inject(SCREENSHOT_READER) private readonly evidence: ScreenshotReader,
   ) {}
+
+  workGraph(projectId: string, workspace: Workspace) {
+    return exportWorkGraph(this.prisma, projectId, workspace);
+  }
 
   async quality(projectId: string, workspace: Workspace) {
     await this.ensureProject(projectId, workspace);

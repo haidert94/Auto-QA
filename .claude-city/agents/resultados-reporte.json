@@ -1,0 +1,19 @@
+{
+  "name": "Valeria",
+  "area": "Reporte",
+  "role": "subagente",
+  "scope": "apps/api/src/reports",
+  "color": "#60a5fa",
+  "description": "Revisa la generación de informes, sus resultados y los enlaces a evidencias.",
+  "routing": [
+    "reporte",
+    "reportes",
+    "informe",
+    "informes",
+    "resumen de resultados",
+    "exportar reporte"
+  ],
+  "mode": "read",
+  "model": "haiku",
+  "note": "Valeria.md"
+}

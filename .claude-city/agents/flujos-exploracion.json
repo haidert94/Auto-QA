@@ -1,0 +1,20 @@
+{
+  "name": "Irene",
+  "area": "Exploración",
+  "role": "subagente",
+  "scope": "apps/explorer/src",
+  "color": "#fda4af",
+  "description": "Revisa el descubrimiento de pantallas y rutas del explorador de QA.",
+  "routing": [
+    "exploración",
+    "explorar",
+    "explora",
+    "explorador",
+    "descubrir pantallas",
+    "mapa de pantallas",
+    "flujos de navegación"
+  ],
+  "mode": "read",
+  "model": "haiku",
+  "note": "Irene.md"
+}

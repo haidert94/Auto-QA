@@ -1,0 +1,14 @@
+{
+  "name": "Fede",
+  "description": "Fede conoce el proyecto completo y remite las tareas a los líderes de Datos, Escenarios, Automatización, Reporte, Calidad y Exploración.",
+  "area": "",
+  "role": "admin",
+  "scope": ".",
+  "files": [
+    "CLAUDE.md"
+  ],
+  "color": "#38bdf8",
+  "mode": "read",
+  "model": "sonnet",
+  "note": "Fede.md"
+}

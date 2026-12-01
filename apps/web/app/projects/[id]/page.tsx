@@ -70,7 +70,13 @@ export default async function ProjectDetail({ params }: { params: Promise<{ id: 
     <div className="project-detail">
     <ProjectTabs key={project.id} project={project} role={role} showExploration={showExploration}
       showScheduleButton={ipa?.status === 'ASSESSED' && ipa.score >= IPA_AUTOMATION_THRESHOLD} context={
-      <span className="project-environment-context"><i aria-hidden="true" />{project.environments.length} {project.environments.length === 1 ? 'entorno' : 'entornos'} registrados</span>
+      <div className="project-work-context">
+        <span className="project-environment-context"><i aria-hidden="true" />{project.environments.length} {project.environments.length === 1 ? 'entorno' : 'entornos'} registrados</span>
+        <a className="secondary button-like" href={'/api/projects/' + project.id + '/report/work-graph'}
+          download={'autoqa-grafo-' + project.id.slice(0, 8) + '.json'}>
+          Exportar grafo
+        </a>
+      </div>
     }>
       {{
         datos: <DataTab project={project} ipa={ipa} role={role} />,
