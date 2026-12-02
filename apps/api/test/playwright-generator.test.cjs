@@ -117,6 +117,39 @@ test('generateHarnessedSpec incluye baseURL y filtro de requests', () => {
   assert.ok(spec.includes("await page.goto('/cart');"));
 });
 
+test('generateHarnessedSpec incluye el hook de captura semántica', () => {
+  const spec = generateHarnessedSpec({
+    id: 'sem', title: 'Captura', steps: [{ ordinal: 1, action: 'navigate: /ok' }],
+  }, { baseUrl: 'https://s.example.com', allowedHosts: ['s.example.com'], allowedPaths: ['/ok'], excludedPaths: [] });
+  assert.ok(spec.includes("test.afterEach(async ({ page }) => {"));
+  assert.ok(spec.includes("page.accessibility.snapshot({ interestingOnly: false })"));
+  assert.ok(spec.includes("engine: 'autoqa-semantic@1'"));
+  assert.ok(spec.includes("autoqa-semantic.json"));
+});
+
+test('generateHarnessedSpec inyecta el hook opcional de axe-core', () => {
+  const spec = generateHarnessedSpec({
+    id: 'ax', title: 'Accesible', steps: [{ ordinal: 1, action: 'navigate: /ok' }],
+  }, { baseUrl: 'https://s.example.com', allowedHosts: ['s.example.com'], allowedPaths: ['/ok'], excludedPaths: [] });
+  assert.ok(spec.includes("await import('@axe-core/playwright').catch(() => null)"));
+  assert.ok(spec.includes("engine: 'autoqa-axe@1'"));
+  assert.ok(spec.includes("autoqa-axe.json"));
+});
+
+test('generateHarnessedSpec gatilla auto-dismiss solo con AUTOQA_DISMISS_DIALOGS', () => {
+  const spec = generateHarnessedSpec({
+    id: 'd', title: 'Dialog', steps: [{ ordinal: 1, action: 'navigate: /ok' }],
+  }, { baseUrl: 'https://s.example.com', allowedHosts: ['s.example.com'], allowedPaths: ['/ok'], excludedPaths: [] });
+  assert.ok(spec.includes("if (process.env.AUTOQA_DISMISS_DIALOGS === '1')"));
+  assert.ok(spec.includes("page.on('dialog', d => d.dismiss().catch(() => {}))"));
+});
+
+test('generatePlaywrightConfig amplía el timeout con AUTOQA_EXTRA_TIMEOUT_MS', () => {
+  const config = generatePlaywrightConfig({ outputDir: '/tmp/x' });
+  assert.ok(config.includes('AUTOQA_EXTRA_TIMEOUT_MS'));
+  assert.ok(config.includes('timeout: __autoqaTestTimeout'));
+});
+
 test('generateHarnessedSpec sin hosts/paths produce arrays vacíos válidos', () => {
   const spec = generateHarnessedSpec({
     id: 'x', title: 'vacio', steps: [],
@@ -131,6 +164,9 @@ async function interceptedRequests(allowWrites) {
   const testFunction = Object.assign(() => {}, {
     use() {},
     beforeEach(setup) { this.setup = setup; },
+    // El spec registra un afterEach para capturar el snapshot semántico; en
+    // este test de red lo ignoramos sin romper la carga del módulo.
+    afterEach() {},
   });
   const spec = generateHarnessedSpec({ id: 'x', title: 'Prueba del arnés', steps: [] }, {
     baseUrl: 'https://qa.example.test',

@@ -70,13 +70,13 @@ test('valida versiones específicas, rechaza otros proyectos y bloquea escenario
   const quality = { projectId: project.id, requirementId: requirement.id, environmentId: environment.id, url: 'https://qa.example.test/' };
   const monitor = await db.monitor.create({ data: { ...quality, name: 'Disponibilidad del catálogo' } });
   const lighthouse = await db.performanceAudit.create({ data: quality });
-  const load = await db.loadTest.create({ data: { ...quality, name: 'Carga del catálogo', stages: [{ duration: '5s', target: 1 }] } });
+  const load = await db.loadTest.create({ data: { ...quality, name: 'Carga del catálogo', stages: [{ duration: '10s', target: 1 }] } });
   const ux = await db.uxAudit.create({ data: quality });
   const context = {
     projectId: project.id, organizationId, ai: { async dispatch() { return { usedFallback: true, text: '' }; } },
   };
   for (const [kind, resource] of [['availability', monitor], ['lighthouse', lighthouse], ['load', load], ['ux', ux]]) {
-    const prepared = await qualityAutomationFile(db, kind, resource.id, project.id, context);
+    const prepared = await qualityAutomationFile(db, project.id, kind, resource.id, context);
     assert.equal(prepared.prepared, true, JSON.stringify(prepared));
   }
   const runService = new RunsService(db, new UsageService(db), {}, {});
