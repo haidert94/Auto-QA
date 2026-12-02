@@ -78,6 +78,7 @@ model User {
   uxAudits          UxAudit[]
   invitesCreated OrganizationInvite[] @relation("InviteAuthor")
   audits         AccessAudit[]
+  axeIgnoresCreated ProjectAxeIgnore[]
   createdAt      DateTime            @default(now())
 }
 
@@ -113,11 +114,65 @@ model Project {
   uxAudits               UxAudit[]
   assessments            QualityAssessment[]
   explorations           Exploration[]
+  axeIgnores             ProjectAxeIgnore[]
+  dataFixtures           DataFixture[]
+  releaseGate            ProjectReleaseGate?
   createdAt              DateTime            @default(now())
   updatedAt              DateTime            @updatedAt
 
   @@unique([organizationId, name])
   @@index([organizationId])
+}
+
+// Umbrales por proyecto que el CI consulta para decidir si un release pasa.
+// NULL en una métrica significa "no se evalúa esa".
+model ProjectReleaseGate {
+  projectId               String   @id
+  project                 Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  minIpa                  Int?
+  minIcsp                 Int?
+  maxQuarantinedScenarios Int?
+  maxFailureRate          Float?
+  maxCriticalAxe          Int?
+  updatedAt               DateTime @updatedAt
+}
+
+// Fábrica de datos de prueba declarativa por proyecto. Cada fixture describe
+// pasos HTTP que regeneran el dataset de un escenario (opcional) o del
+// proyecto. Ver apps/api/src/data-fixtures/provisioner.ts.
+model DataFixture {
+  id            String        @id @default(uuid())
+  projectId     String
+  project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  environmentId String?
+  environment   Environment?  @relation(fields: [environmentId], references: [id], onDelete: SetNull)
+  scenarioId    String?
+  scenario      TestScenario? @relation(fields: [scenarioId], references: [id], onDelete: Cascade)
+  name          String
+  description   String?
+  steps         Json          @default("[]")
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@unique([projectId, name])
+  @@index([scenarioId])
+  @@index([environmentId])
+}
+
+// Reglas de axe-core que el proyecto decidió tratar como falso positivo.
+// El agregador accessibility-overview las excluye del ranking.
+model ProjectAxeIgnore {
+  id              String   @id @default(uuid())
+  projectId       String
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  ruleId          String
+  reason          String?
+  createdAt       DateTime @default(now())
+  createdByUserId String?
+  createdBy       User?    @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([projectId, ruleId])
+  @@index([createdByUserId])
 }
 
 model Environment {
@@ -153,6 +208,9 @@ model Environment {
   monitors               Monitor[]
   loadTests              LoadTest[]
   uxAudits               UxAudit[]
+  semanticSnapshots      ScenarioSemanticSnapshot[]
+  visualBaselines        ScenarioVisualBaseline[]
+  dataFixtures           DataFixture[]
   createdAt              DateTime         @default(now())
 }
 
@@ -357,14 +415,87 @@ model TestScenario {
   automation     Json?
   archivedAt     DateTime?
   requirementReviewRequiredAt DateTime?
+  // Marcado automático cuando el diff semántico señala pasos afectados por
+  // cambios en la UI. Lo limpia el QA con acknowledge-ui-review.
+  uiReviewRequiredAt DateTime?
+  uiReviewSteps  Int[]        @default([])
   results        TestResult[]
   runs           TestRun[]
+  flakiness      ScenarioFlakiness?
+  semanticSnapshots ScenarioSemanticSnapshot[]
+  visualBaselines ScenarioVisualBaseline[]
+  dataFixtures   DataFixture[]
 
   @@index([projectId, archivedAt])
 }
 
+// Baseline visual (hash SHA-256 del screenshot) por (scenarioId, environmentId).
+// Un único registro por par; se compara con el hash del último run y se
+// reporta en evidence.visual como unchanged/changed/first-baseline.
+// La unicidad de (scenarioId, environmentId) la imponen DOS índices únicos
+// PARCIALES (WHERE environmentId IS NULL / IS NOT NULL) creados por SQL crudo en
+// la migración 20261201040000_scenario_visual_baseline. Prisma no expresa
+// índices parciales, así que NO figuran como @@unique aquí: el Prisma Client no
+// conoce esa clave (no se puede hacer upsert por ella; usar findFirst +
+// create/update). La integridad la garantiza la BD, no el schema.
+model ScenarioVisualBaseline {
+  id            String       @id @default(uuid())
+  scenarioId    String
+  scenario      TestScenario @relation(fields: [scenarioId], references: [id], onDelete: Cascade)
+  environmentId String?
+  environment   Environment? @relation(fields: [environmentId], references: [id], onDelete: SetNull)
+  hash          String       @db.Char(64)
+  imageKey      String?
+  capturedAt    DateTime     @default(now())
+
+  @@index([environmentId])
+}
+
+// Snapshot semántico de UI por (scenarioId, environmentId). Ver
+// apps/api/src/runs/semantic-diff.ts. La captura desde Playwright aún no la
+// hace el runner; cuando llegue, el worker persistirá filas aquí.
+model ScenarioSemanticSnapshot {
+  id             String       @id @default(uuid())
+  scenarioId     String
+  scenario       TestScenario @relation(fields: [scenarioId], references: [id], onDelete: Cascade)
+  environmentId  String?
+  environment    Environment? @relation(fields: [environmentId], references: [id], onDelete: SetNull)
+  capturedAt     DateTime     @default(now())
+  snapshot       Json
+  diff           Json?
+  affectedSteps  Int[]        @default([])
+  diffScore      Float?
+
+  @@index([scenarioId, environmentId, capturedAt])
+  @@index([environmentId])
+}
+
+// Agregado de inestabilidad por escenario. Lo mantiene el Explorer al cerrar
+// cada TestResult, a partir de las últimas ejecuciones y el diagnóstico de la
+// Entrega 1. Ver apps/api/src/runs/flakiness-tracker.ts.
+model ScenarioFlakiness {
+  scenarioId            String       @id
+  scenario              TestScenario @relation(fields: [scenarioId], references: [id], onDelete: Cascade)
+  state                 String       @default("ACTIVE")
+  score                 Float        @default(0)
+  flips                 Int          @default(0)
+  consecutivePasses     Int          @default(0)
+  windowSize            Int          @default(0)
+  lastResultStatus      String?
+  lastDiagnosisCategory String?
+  updatedAt             DateTime     @default(now())
+  quarantinedAt         DateTime?
+  promotedAt            DateTime?
+
+  @@index([state])
+}
+
 model TestRun {
   id              String        @id @default(uuid())
+  // Cuando true, el Explorer activa AUTOQA_AUTO_RETRY solo para este run:
+  // habilita el bucle de reintento guiado por repair strategy sin mover el
+  // flag global del worker.
+  autoRepair      Boolean       @default(false) @map("autoRepair")
   projectId       String
   project         Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
   scenarioId      String?
@@ -408,6 +539,16 @@ model TestResult {
   // Convive con evidenceKey (trace zip) para retro-compatibilidad; evidenceKey
   // se sigue poblando mientras los clientes antiguos esperen la ruta /trace.
   evidence     Json?
+  // Diagnóstico determinista (apps/api/src/runs/failure-diagnosis.ts). Lo
+  // escribe el Explorer al cerrar un FAILED/BLOCKED. NULL en resultados
+  // históricos o cuando el motor no identifica la causa.
+  diagnosis    Json?
+  // Columna temporal real: las ventanas "recientes" (flakiness, tasa de fallo,
+  // riesgo, accesibilidad, métricas) deben ordenar por tiempo. Antes ordenaban
+  // por `id` (UUID aleatorio), tomando una muestra arbitraria.
+  createdAt    DateTime     @default(now())
+
+  @@index([scenarioId, createdAt])
 }
 
 // Pipeline "Automatizar proyecto": orquesta la cadena de agentes IA
