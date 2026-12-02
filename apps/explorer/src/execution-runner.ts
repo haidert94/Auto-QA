@@ -12,7 +12,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import type { Prisma, PrismaClient } from '@prisma/client';
-import { buildBrowserstackWsEndpoint, generateHarnessedSpec, generatePlaywrightConfig, generateSharedSteps, readAutomationSteps, SHARED_STEPS_FILENAME, type HarnessEnvironment } from '../../api/src/scenarios/playwright-generator';
+import { buildBrowserstackWsEndpoint, generateHarnessedSpec, generatePlaywrightConfig, generateSharedSteps, readAutomationSteps, readRunMocks, SHARED_STEPS_FILENAME, type HarnessEnvironment } from '../../api/src/scenarios/playwright-generator';
 import { SecretCipher } from '../../api/src/commerce/secret-cipher';
 import { scenarioRunEnvironmentError } from '../../api/src/runs/environment-policy';
 import { validationScopeSignature } from '../../api/src/runs/validation-scope';
@@ -129,7 +129,7 @@ export async function runTestRun(
       select: {
         type: true, baseUrl: true, allowedHosts: true, allowedPaths: true, excludedPaths: true,
         authorizationConfirmed: true, authorizedAt: true, readOnly: true, prohibitedActions: true,
-        storageStateCipher: true, storageStateExpiresAt: true,
+        storageStateCipher: true, storageStateExpiresAt: true, networkMocks: true,
       },
     });
     if (!environment) {
@@ -167,6 +167,7 @@ export async function runTestRun(
       allowedPaths: toHarnessPaths(environment.allowedPaths),
       excludedPaths: toHarnessPaths(environment.excludedPaths),
       allowWrites: !environment.readOnly,
+      mocks: readRunMocks(environment.networkMocks),
     };
     const targetBrowser = claim.targetBrowser ?? 'CHROMIUM';
 

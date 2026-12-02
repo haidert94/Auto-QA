@@ -202,6 +202,10 @@ model Environment {
   storageStateLabel      String?
   storageStateUploadedAt DateTime?
   storageStateExpiresAt  DateTime?
+  // Stubs de red del arnés (ver HarnessMock en playwright-generator.ts): lista
+  // JSON [{ urlPattern, status, method?, contentType?, body? }] que el runner
+  // inyecta para aislar dependencias externas durante los escenarios.
+  networkMocks           Json?
   explorations           Exploration[]
   runs                   TestRun[]
   performanceAudits      PerformanceAudit[]
