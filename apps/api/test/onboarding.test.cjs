@@ -45,7 +45,9 @@ async function request(method, body, id = '') {
 
 function configuration() {
   return {
-    name: 'Portal sintético',
+    // Nombre único por llamada: el API exige unicidad de nombre por dueño, y
+    // varios subtests crean proyectos a partir de esta configuración.
+    name: 'Portal sintético ' + randomUUID(),
     description: 'Registro de integración',
     ownerLabel: 'Equipo QA',
     status: 'READY',
@@ -212,8 +214,9 @@ test('invalid authorization, scope, roles, credentials and limits are rejected b
     ['similar path prefix', payload => { payload.environments[0].baseUrl = 'https://qa.example.com/catalogos'; }],
     ['excluded starting path', payload => { payload.environments[0].baseUrl = 'https://qa.example.com/catalogo/pagos/orden'; }],
     ['excluded domain without allowlist entry', payload => { payload.environments[0].excludedPaths[0].host = 'otro.example.com'; }],
-    ['private mode without roles', payload => { payload.roles = []; }],
-    ['role without permissions', payload => { payload.roles[0].permissions = []; }],
+    // 'private mode without roles' y 'role without permissions' se movieron a un
+    // test positivo: los roles son opt-in por diseño (ver onboarding.ts:35), así
+    // que ya no son casos inválidos.
     ['case-insensitive duplicate role', payload => { payload.roles.push({ ...payload.roles[0], name: 'lector' }); }],
     ['duplicate permission', payload => { payload.roles[0].permissions.push(payload.roles[0].permissions[0]); }],
     ['plain credential in reference', payload => { payload.roles[0].secretReference = 'synthetic-credential'; }],
@@ -232,6 +235,18 @@ test('invalid authorization, scope, roles, credentials and limits are rejected b
       assert.doesNotMatch(JSON.stringify(result.data), /token=fake|synthetic-credential|user:fake/);
     });
   }
+});
+
+test('roles are opt-in: private mode without roles and a role without permissions are accepted', async () => {
+  // Diseño declarado en onboarding.ts:35: los roles no se exigen para acceso
+  // privado ni para SSO, y un rol puede no tener permisos.
+  const sinRoles = configuration();
+  sinRoles.roles = [];
+  assert.equal((await request('POST', sinRoles)).status, 201);
+
+  const sinPermisos = configuration();
+  sinPermisos.roles[0].permissions = [];
+  assert.equal((await request('POST', sinPermisos)).status, 201);
 });
 
 test('browser form encoding is not accepted for writes', async () => {

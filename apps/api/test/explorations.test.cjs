@@ -1,10 +1,15 @@
 const assert = require('node:assert/strict');
-const { randomUUID } = require('node:crypto');
+const { randomBytes, randomUUID } = require('node:crypto');
 const { after, before, test } = require('node:test');
 const { PrismaClient } = require('@prisma/client');
 
 const testUrl = process.env.AUTOQA_TEST_DATABASE_URL;
 if (!testUrl) throw new Error('Configura AUTOQA_TEST_DATABASE_URL con una base PostgreSQL de pruebas migrada.');
+
+// Los endpoints de exploración están tras WorkspaceGuard: en modo legacy, las
+// rutas con :projectId exigen el token de documento como Bearer. Ver documents.test.
+const token = randomBytes(32).toString('hex');
+const authorized = { Authorization: 'Bearer ' + token };
 
 let app;
 let prisma;
@@ -14,6 +19,7 @@ const projectIds = new Set();
 before(async () => {
   process.env.DATABASE_URL = testUrl;
   process.env.AUTOQA_LEGACY_MODE = 'true';
+  process.env.AUTOQA_DOCUMENTS_TOKEN = token;
   const { createApp } = require('../dist/app');
   prisma = new PrismaClient({ datasourceUrl: testUrl });
   app = await createApp();
@@ -62,7 +68,7 @@ async function makeProject(allowedHosts = ['example.com'], options = {}) {
 async function post(projectId, body) {
   return fetch(`${baseUrl}/projects/${projectId}/explorations`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authorized },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(10000),
   });
@@ -78,11 +84,11 @@ test('POST encola una exploración válida y la expone en GET', async () => {
   assert.equal(created.startUrl, 'https://example.com/landing');
   assert.ok(typeof created.id === 'string' && created.id.length > 0);
 
-  const list = await fetch(`${baseUrl}/projects/${projectId}/explorations`).then(r => r.json());
+  const list = await fetch(`${baseUrl}/projects/${projectId}/explorations`, { headers: authorized }).then(r => r.json());
   assert.equal(list.length, 1);
   assert.equal(list[0].id, created.id);
 
-  const detail = await fetch(`${baseUrl}/projects/${projectId}/explorations/${created.id}`).then(r => r.json());
+  const detail = await fetch(`${baseUrl}/projects/${projectId}/explorations/${created.id}`, { headers: authorized }).then(r => r.json());
   assert.equal(detail.pages.length, 0);
   assert.equal(detail.logs.length, 0);
 });
@@ -159,6 +165,6 @@ test('POST respeta allowedPaths y excludedPaths del entorno', async () => {
 });
 
 test('GET de un proyecto inexistente devuelve 404', async () => {
-  const response = await fetch(`${baseUrl}/projects/${randomUUID()}/explorations`);
+  const response = await fetch(`${baseUrl}/projects/${randomUUID()}/explorations`, { headers: authorized });
   assert.equal(response.status, 404);
 });
