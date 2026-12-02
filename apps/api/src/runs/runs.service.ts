@@ -719,8 +719,10 @@ export class RunsService {
       ? (result.evidence as Record<string, unknown>).visual : null;
     const visualKey = visualEvidence && typeof visualEvidence === 'object'
       ? (visualEvidence as Record<string, unknown>).imageKey : null;
+    const visualDiffKey = visualEvidence && typeof visualEvidence === 'object'
+      ? (visualEvidence as Record<string, unknown>).diffImageKey : null;
     const allowed = type === 'screenshot'
-      ? manifest.screenshots.some(s => s.key === key) || visualKey === key
+      ? manifest.screenshots.some(s => s.key === key) || visualKey === key || visualDiffKey === key
       : manifest.video === key;
     if (!allowed) throw new NotFoundException('Asset no pertenece a este resultado.');
     const bytes = await this.evidence.read(key).catch(() => null);

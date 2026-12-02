@@ -228,6 +228,23 @@ export async function runTestRun(
       outputDir, browser: targetBrowser, wsEndpoint,
     }), { encoding: 'utf8' });
 
+    // Baseline visual: si hay uno para (scenario, entorno) con imagen, lo
+    // dejamos como baseline.png en el workdir para que el afterEach del spec
+    // lo compare con pixelmatch (diff con tolerancia). Sin baseline/imagen,
+    // el spec no genera diff y el worker cae a la comparación por hash.
+    if (claim.scenarioId) {
+      try {
+        const baseline = await prisma.scenarioVisualBaseline.findFirst({
+          where: { scenarioId: claim.scenarioId, environmentId: claim.environmentId },
+          select: { imageKey: true },
+        });
+        if (baseline?.imageKey && /^[0-9a-f]{32}$/.test(baseline.imageKey)) {
+          const bytes = await storage.get(baseline.imageKey).catch(() => null);
+          if (bytes) await writeFile(join(workdir, 'baseline.png'), bytes);
+        }
+      } catch { /* sin baseline descargable: el diff se omite. */ }
+    }
+
     // Bucle de reintento guiado por el diagnóstico (Entrega 5 del loop de
     // autoreparación). Un intento normal + hasta uno más si el flag
     // AUTOQA_AUTO_RETRY=1 está activo y la estrategia es ejecutable por el
@@ -326,6 +343,8 @@ export async function runTestRun(
     // aprobación manual adopta la imagen del 'changed' desde evidence.visual).
     let visualHash: string | null = null;
     let visualImageKey: string | null = null;
+    let visualDiffRatio: number | null = null;
+    let visualDiffImageKey: string | null = null;
     try {
       const bytes = await readFile(join(workdir, 'autoqa-visual.png'));
       visualHash = sha256(bytes);
@@ -342,6 +361,15 @@ export async function runTestRun(
       if (baselineHash !== visualHash) {
         visualImageKey = await storage.put(bytes, { contentType: 'image/png' }).catch(() => null);
       }
+      // Diff con tolerancia (pixelmatch) producido por el afterEach, si hubo baseline.
+      try {
+        const diffJson = JSON.parse(await readFile(join(workdir, 'autoqa-visual-diff.json'), 'utf8'));
+        if (typeof diffJson?.diffRatio === 'number') {
+          visualDiffRatio = Math.min(1, Math.max(0, diffJson.diffRatio));
+          const diffBytes = await readFile(join(workdir, 'autoqa-visual-diff.png')).catch(() => null);
+          if (diffBytes) visualDiffImageKey = await storage.put(diffBytes, { contentType: 'image/png' }).catch(() => null);
+        }
+      } catch { /* sin diff: se usa el hash. */ }
     } catch { /* captura visual opcional. */ }
 
     if (!lastSummary || !lastEvidence) { await fail('worker-crashed', 'no-attempt-completed'); return; }
@@ -358,7 +386,8 @@ export async function runTestRun(
       evidenceKey: lastEvidence.evidenceKey,
       evidence: lastEvidence.evidence as unknown as Prisma.InputJsonValue,
       diagnosis: lastDiagnosisPayload,
-    }, semanticRaw ? { rawSnapshot: semanticRaw, steps } : undefined, visualHash ? { hash: visualHash, imageKey: visualImageKey } : null);
+    }, semanticRaw ? { rawSnapshot: semanticRaw, steps } : undefined,
+      visualHash ? { hash: visualHash, imageKey: visualImageKey, diffRatio: visualDiffRatio, diffImageKey: visualDiffImageKey } : null);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     log('ERROR', 'worker-crashed: ' + message);
@@ -693,18 +722,41 @@ type DbClient = PrismaClient | Prisma.TransactionClient;
 // transacción que persiste el TestRun/TestResult. `shouldCreate` indica si hay
 // que crear el baseline después. En `changed` se preserva el anterior para que
 // la aprobación manual lo renueve.
-async function previewVisual(client: DbClient, scenarioId: string, environmentId: string | null, hash: string, imageKey: string | null): Promise<{ audit: Record<string, unknown>; shouldCreate: boolean }> {
+// Umbral de ratio de píxeles distintos sobre el que un cambio se considera
+// 'changed'. Por debajo (antialiasing, subpíxel) se trata como 'unchanged'.
+const VISUAL_MAX_DIFF_RATIO = (() => {
+  const v = Number(process.env.AUTOQA_VISUAL_MAX_DIFF_RATIO);
+  return Number.isFinite(v) && v >= 0 && v <= 1 ? v : 0.01;
+})();
+
+async function previewVisual(
+  client: DbClient, scenarioId: string, environmentId: string | null, hash: string, imageKey: string | null,
+  diffRatio: number | null, diffImageKey: string | null,
+): Promise<{ audit: Record<string, unknown>; shouldCreate: boolean }> {
   const existing = await client.scenarioVisualBaseline.findFirst({
     where: { scenarioId, environmentId }, select: { hash: true },
   });
   const capturedAt = new Date().toISOString();
+  const diffFields = diffRatio !== null
+    ? { diffRatio, ...(diffImageKey ? { diffImageKey } : {}) }
+    : {};
   if (!existing) {
-    return { audit: { status: 'first-baseline', hash, imageKey: imageKey ?? undefined, capturedAt }, shouldCreate: true };
+    return { audit: { status: 'first-baseline', hash, imageKey: imageKey ?? undefined, capturedAt, ...diffFields }, shouldCreate: true };
   }
   if (existing.hash === hash) {
-    return { audit: { status: 'unchanged', hash, imageKey: imageKey ?? undefined, capturedAt }, shouldCreate: false };
+    return { audit: { status: 'unchanged', hash, imageKey: imageKey ?? undefined, capturedAt, ...diffFields }, shouldCreate: false };
   }
-  return { audit: { status: 'changed', hash, previousHash: existing.hash, imageKey: imageKey ?? undefined, capturedAt }, shouldCreate: false };
+  // El hash difiere. Con comparación por píxeles disponible, un cambio por
+  // debajo del umbral (ruido de render) se considera 'unchanged'; sin ella,
+  // cualquier diferencia de hash es 'changed'.
+  const changed = diffRatio === null || diffRatio > VISUAL_MAX_DIFF_RATIO;
+  return {
+    audit: {
+      status: changed ? 'changed' : 'unchanged',
+      hash, previousHash: existing.hash, imageKey: imageKey ?? undefined, capturedAt, ...diffFields,
+    },
+    shouldCreate: false,
+  };
 }
 
 // Crea el baseline visual inicial. Idempotente frente a carreras: si otro run
@@ -789,7 +841,7 @@ async function finishRun(
   data: Pick<Prisma.TestRunUncheckedUpdateInput, 'status' | 'errorCode' | 'specText' | 'providerSessionUrl' | 'targetBrowser'>,
   result?: Omit<Prisma.TestResultUncheckedCreateInput, 'runId' | 'scenarioId'>,
   semantic?: { rawSnapshot: unknown; steps: ReadonlyArray<{ ordinal: number; action: string; data?: string | null }> },
-  visual?: { hash: string; imageKey: string | null } | null,
+  visual?: { hash: string; imageKey: string | null; diffRatio?: number | null; diffImageKey?: string | null } | null,
 ): Promise<void> {
   const completedAt = new Date();
   // Agregaciones derivadas a ejecutar DESPUÉS del COMMIT. Se recogen dentro de
@@ -829,7 +881,7 @@ async function finishRun(
       let resultData: typeof result = result;
       let visualPlan: { hash: string; imageKey: string | null; shouldCreate: boolean } | null = null;
       if (visual) {
-        const preview = await previewVisual(tx, claim.scenarioId, claim.environmentId, visual.hash, visual.imageKey).catch(() => null);
+        const preview = await previewVisual(tx, claim.scenarioId, claim.environmentId, visual.hash, visual.imageKey, visual.diffRatio ?? null, visual.diffImageKey ?? null).catch(() => null);
         if (preview) {
           const evidenceObj = parseJsonObject(result.evidence);
           const mergedEvidence = { ...evidenceObj, visual: preview.audit };

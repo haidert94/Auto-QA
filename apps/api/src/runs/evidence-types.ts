@@ -29,6 +29,10 @@ export type VisualAudit = {
   // Clave opaca de 32 hex en el ScreenshotStorage. Se sirve con el mismo
   // endpoint de screenshots porque viaja dentro del manifest del result.
   imageKey?: string;
+  // Comparación con tolerancia (pixelmatch) cuando hay baseline y deps: ratio
+  // 0..1 de píxeles distintos y la imagen de diff. Si no hay, status usa hash.
+  diffRatio?: number;
+  diffImageKey?: string;
   capturedAt: string;
 };
 

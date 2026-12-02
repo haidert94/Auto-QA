@@ -754,8 +754,32 @@ export function generateHarnessedSpec(
   // aquí no debería tumbar el test, pero tampoco pasar por alto: queda en
   // try/catch y en el peor caso se omite la captura.
   lines.push("test.afterEach(async ({ page }) => {");
-  lines.push("  try { await page.screenshot({ path: 'autoqa-visual.png', fullPage: true }); }");
-  lines.push("  catch { /* La página puede estar cerrada o ser inaccesible. */ }");
+  lines.push("  try {");
+  lines.push("    await page.screenshot({ path: 'autoqa-visual.png', fullPage: true });");
+  lines.push("    // Comparación visual con tolerancia (pixelmatch) si el worker dejó");
+  lines.push("    // baseline.png y las deps están. Produce autoqa-visual-diff.{json,png}.");
+  lines.push("    // Sin deps o sin baseline, el worker cae a la comparación por hash.");
+  lines.push("    const fs = await import('node:fs/promises');");
+  lines.push("    let baseline;");
+  lines.push("    try { baseline = await fs.readFile('baseline.png'); } catch { return; }");
+  lines.push("    const pngMod = await import('pngjs').catch(() => null);");
+  lines.push("    const pmMod = await import('pixelmatch').catch(() => null);");
+  lines.push("    if (!pngMod || !pmMod) return;");
+  lines.push("    const PNG = (pngMod as any).PNG ?? (pngMod as any).default;");
+  lines.push("    const pixelmatch = (pmMod as any).default ?? pmMod;");
+  lines.push("    const current = await fs.readFile('autoqa-visual.png');");
+  lines.push("    const a = PNG.sync.read(baseline);");
+  lines.push("    const b = PNG.sync.read(current);");
+  lines.push("    if (a.width !== b.width || a.height !== b.height) {");
+  lines.push("      await fs.writeFile('autoqa-visual-diff.json', JSON.stringify({ diffPixels: -1, totalPixels: 0, diffRatio: 1, dimensionMismatch: true }));");
+  lines.push("      return;");
+  lines.push("    }");
+  lines.push("    const diff = new PNG({ width: a.width, height: a.height });");
+  lines.push("    const diffPixels = pixelmatch(a.data, b.data, diff.data, a.width, a.height, { threshold: 0.1 });");
+  lines.push("    const totalPixels = a.width * a.height;");
+  lines.push("    await fs.writeFile('autoqa-visual-diff.png', PNG.sync.write(diff));");
+  lines.push("    await fs.writeFile('autoqa-visual-diff.json', JSON.stringify({ diffPixels, totalPixels, diffRatio: totalPixels ? diffPixels / totalPixels : 0 }));");
+  lines.push("  } catch { /* La página puede estar cerrada o la comparación no disponible. */ }");
   lines.push("});");
   lines.push('');
   // Auditoría axe-core. El import es dinámico: si @axe-core/playwright no

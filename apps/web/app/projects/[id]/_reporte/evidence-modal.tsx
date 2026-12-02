@@ -39,6 +39,8 @@ type VisualAudit = {
   hash: string;
   previousHash?: string;
   imageKey?: string;
+  diffRatio?: number;
+  diffImageKey?: string;
   capturedAt: string;
 };
 
@@ -301,6 +303,7 @@ export function RunEvidenceModal({ projectId, runId, resultId, scenarioId, envir
           <p>
             <span className={`badge badge-visual-${manifest.visual.status}`}>{VISUAL_LABEL[manifest.visual.status]}</span>
             {' '}<small className="muted">hash <code>{manifest.visual.hash.slice(0, 12)}…</code></small>
+            {typeof manifest.visual.diffRatio === 'number' && <small className="muted"> · diferencia {(manifest.visual.diffRatio * 100).toFixed(2)}%</small>}
           </p>
           {manifest.visual.status === 'changed' && manifest.visual.previousHash && <p className="muted">
             <small>Baseline anterior: <code>{manifest.visual.previousHash.slice(0, 12)}…</code>. Revisa manualmente si la diferencia es esperada antes de aprobar un baseline nuevo.</small>
@@ -313,6 +316,10 @@ export function RunEvidenceModal({ projectId, runId, resultId, scenarioId, envir
             {manifest.visual.imageKey && <figure>
               <figcaption><small>Este run</small></figcaption>
               <img src={`${path}/screenshot/${manifest.visual.imageKey}`} alt="Captura del run" />
+            </figure>}
+            {manifest.visual.diffImageKey && <figure>
+              <figcaption><small>Diferencia</small></figcaption>
+              <img src={`${path}/screenshot/${manifest.visual.diffImageKey}`} alt="Diferencia visual resaltada" />
             </figure>}
           </div>}
           {manifest.visual.status === 'changed' && <div className="actions">
