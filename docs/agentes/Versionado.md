@@ -14,6 +14,6 @@ Revisa el diff, selecciona los archivos de la tarea y confirma el mensaje y la r
 Fuente de requisitos: [docs/REQUIREMENTS.md](../../docs/REQUIREMENTS.md)
 
 ### Cambios recientes en archivos
-- [README.md](../../README.md) · revisión de5f13c6
+- [README.md](../../README.md) · revisión 184e4b09
 - [CLAUDE.md](../../CLAUDE.md) · revisión 7c608a90
 <!-- /claude-city:context -->

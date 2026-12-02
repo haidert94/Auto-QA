@@ -19,9 +19,9 @@ Fuente de requisitos: [docs/REQUIREMENTS.md](../../docs/REQUIREMENTS.md) · revi
 > RF-18 Mostrar requisitos no probados y escenarios bloqueados separadamente.
 
 ### Cambios recientes en archivos
-- [apps/api/src/reports/reports.controller.ts](../../apps/api/src/reports/reports.controller.ts) · revisión d769803c
-- [apps/api/src/reports/accessibility-overview.ts](../../apps/api/src/reports/accessibility-overview.ts) · revisión 8322c6d1
-- [apps/api/src/reports/autoqa-metrics.ts](../../apps/api/src/reports/autoqa-metrics.ts) · revisión dbe7c4e8
-- [apps/api/src/reports/autorepair-overview.ts](../../apps/api/src/reports/autorepair-overview.ts) · revisión 98780ced
-- [apps/api/src/reports/reports.service.ts](../../apps/api/src/reports/reports.service.ts) · revisión e9b73c18
+- [apps/api/src/reports/reports.controller.ts](../../apps/api/src/reports/reports.controller.ts) · revisión c850b92b
+- [apps/api/src/reports/reports.service.ts](../../apps/api/src/reports/reports.service.ts) · revisión 1f7b12ae
+- [apps/api/src/reports/work-graph.ts](../../apps/api/src/reports/work-graph.ts) · revisión d260d56e
+- [apps/api/test/work-graph.test.cjs](../../apps/api/test/work-graph.test.cjs) · revisión 672cef17
+- [apps/web/app/api/projects/\[projectId\]/report/work-graph/route.ts](../../apps/web/app/api/projects/%5BprojectId%5D/report/work-graph/route.ts) · revisión a89f44e9
 <!-- /claude-city:context -->

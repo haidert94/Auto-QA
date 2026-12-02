@@ -24,9 +24,5 @@ Fuente de requisitos: [docs/REQUIREMENTS.md](../../docs/REQUIREMENTS.md) · revi
 > RF-15 Detectar cambios y regenerar solo pruebas afectadas; diferenciar fallos de producto, test, entorno y bloqueos.
 
 ### Cambios recientes en archivos
-- [apps/api/src/runs/semantic-diff.ts](../../apps/api/src/runs/semantic-diff.ts) · revisión 302506d7
-- [apps/api/src/runs/repair-registry.ts](../../apps/api/src/runs/repair-registry.ts) · revisión 04c56a26
-- [apps/api/src/runs/semantic-snapshot-store.ts](../../apps/api/src/runs/semantic-snapshot-store.ts) · revisión 7f8ea178
-- [apps/api/src/runs/runs.service.ts](../../apps/api/src/runs/runs.service.ts) · revisión 1920fa71
-- [apps/api/src/runs/runs.controller.ts](../../apps/api/src/runs/runs.controller.ts) · revisión 9b3b60b1
+- [apps/api/test/automation-validation.test.cjs](../../apps/api/test/automation-validation.test.cjs) · revisión 04cb0626
 <!-- /claude-city:context -->
