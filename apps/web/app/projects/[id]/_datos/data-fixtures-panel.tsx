@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { StepsEditor, toEditable, compileSteps, type EditableStep } from './fixture-steps-editor';
 
 export type FixtureStep = { method: string; path: string; body?: unknown; headers?: Record<string, string>; expectStatus?: number[] };
 export type DataFixture = {
@@ -14,7 +15,24 @@ export type FixtureContext = {
   scenarios: Array<{ id: string; title: string; caseCode: string | null }>;
 };
 
-type Draft = { id?: string; name: string; description: string; scenarioId: string; environmentId: string; stepsJson: string };
+type Draft = {
+  id?: string; name: string; description: string; scenarioId: string; environmentId: string;
+  mode: 'visual' | 'json'; steps: EditableStep[]; stepsJson: string;
+};
+
+const SEED_STEPS = [{ method: 'POST', path: '/api/reset', body: {} }];
+
+// Sincronización entre modos. Si el JSON del textarea no parsea, conserva los
+// pasos visuales que ya había (no se pierde el trabajo del usuario).
+function safeToEditable(json: string, fallback: EditableStep[]): EditableStep[] {
+  try { const parsed = JSON.parse(json); return Array.isArray(parsed) ? toEditable(parsed) : fallback; }
+  catch { return fallback; }
+}
+// De visual a JSON: compila; si algo no valida, deja el JSON anterior.
+function safeToJson(steps: EditableStep[], fallback: string): string {
+  try { return JSON.stringify(compileSteps(steps), null, 2); }
+  catch { return fallback; }
+}
 
 function emptyDraft(context: FixtureContext): Draft {
   return {
@@ -22,9 +40,9 @@ function emptyDraft(context: FixtureContext): Draft {
     description: '',
     scenarioId: '',
     environmentId: context.environments[0]?.id ?? '',
-    stepsJson: JSON.stringify([
-      { method: 'POST', path: '/api/reset', body: {} },
-    ], null, 2),
+    mode: 'visual',
+    steps: toEditable(SEED_STEPS),
+    stepsJson: JSON.stringify(SEED_STEPS, null, 2),
   };
 }
 
@@ -35,6 +53,8 @@ function toDraft(fixture: DataFixture, context: FixtureContext): Draft {
     description: fixture.description ?? '',
     scenarioId: fixture.scenarioId ?? '',
     environmentId: fixture.environmentId ?? context.environments[0]?.id ?? '',
+    mode: 'visual',
+    steps: toEditable(fixture.steps ?? []),
     stepsJson: JSON.stringify(fixture.steps ?? [], null, 2),
   };
 }
@@ -56,9 +76,14 @@ export function DataFixturesPanel({ projectId, initialFixtures, context }: {
     if (!draft) return;
     setBusy(true); setError('');
     let steps: unknown;
-    try { steps = JSON.parse(draft.stepsJson); }
-    catch { setError('JSON de pasos inválido.'); setBusy(false); return; }
-    if (!Array.isArray(steps)) { setError('Los pasos deben ser un array.'); setBusy(false); return; }
+    if (draft.mode === 'visual') {
+      try { steps = compileSteps(draft.steps); }
+      catch (err) { setError(err instanceof Error ? err.message : 'Pasos inválidos.'); setBusy(false); return; }
+    } else {
+      try { steps = JSON.parse(draft.stepsJson); }
+      catch { setError('JSON de pasos inválido.'); setBusy(false); return; }
+      if (!Array.isArray(steps)) { setError('Los pasos deben ser un array.'); setBusy(false); return; }
+    }
 
     const payload = {
       name: draft.name.trim(),
@@ -171,13 +196,25 @@ export function DataFixturesPanel({ projectId, initialFixtures, context }: {
         <span>Descripción</span>
         <input value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })} maxLength={500} style={{ width: '100%' }} />
       </label>
-      <label style={{ display: 'block', marginTop: 8 }}>
-        <span>Pasos (JSON)</span>
-        <textarea value={draft.stepsJson} onChange={e => setDraft({ ...draft, stepsJson: e.target.value })}
-          rows={10} spellCheck={false}
-          style={{ width: '100%', fontFamily: 'var(--mono)', fontSize: 12 }} />
-        <small className="muted">Array de <code>{'{ method, path, body?, headers?, expectStatus? }'}</code>.</small>
-      </label>
+      <div style={{ marginTop: 8 }}>
+        <div className="actions" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+          <span>Pasos</span>
+          <span className="scenario-flakiness-filter">
+            <button type="button" aria-pressed={draft.mode === 'visual'}
+              onClick={() => setDraft({ ...draft, mode: 'visual', steps: draft.mode === 'json' ? safeToEditable(draft.stepsJson, draft.steps) : draft.steps })}>Visual</button>
+            <button type="button" aria-pressed={draft.mode === 'json'}
+              onClick={() => setDraft({ ...draft, mode: 'json', stepsJson: safeToJson(draft.steps, draft.stepsJson) })}>JSON</button>
+          </span>
+        </div>
+        {draft.mode === 'visual'
+          ? <StepsEditor value={draft.steps} onChange={steps => setDraft({ ...draft, steps })} />
+          : <>
+            <textarea value={draft.stepsJson} onChange={e => setDraft({ ...draft, stepsJson: e.target.value })}
+              rows={12} spellCheck={false}
+              style={{ width: '100%', fontFamily: 'var(--mono)', fontSize: 12 }} />
+            <small className="muted">Array de <code>{'{ method, path, body?, headers?, expectStatus?, capture?, expectBody?, expectSchema? }'}</code>.</small>
+          </>}
+      </div>
       {error && <p role="alert">{error}</p>}
       <div className="actions" style={{ marginTop: 8 }}>
         <button type="button" onClick={() => void save()} disabled={busy}>{busy ? 'Guardando…' : 'Guardar'}</button>
