@@ -21,6 +21,12 @@ import { readPreparedAutomation } from '../../api/src/scenarios/automation-agent
 import { readFrameRepair } from '../../api/src/scenarios/frame-repair-agent';
 import { FRAME_REPAIR_FILENAME } from '../../api/src/scenarios/frame-diagnostics-source';
 import type { EvidenceManifest } from '../../api/src/runs/evidence-types';
+import { diagnoseFailure, serializeDiagnosis, readDiagnosis, type FailureCategory } from '../../api/src/runs/failure-diagnosis';
+import { applyFlakiness, DEFAULT_FLAKINESS_CONFIG, type FlakinessResultSample, type FlakinessState } from '../../api/src/runs/flakiness-tracker';
+import { recommendRepair, serializeRepair, isStrategyAutomatable, type RepairStrategy } from '../../api/src/runs/repair-registry';
+import { provisionFixture, readFixtureSteps, type FixtureStep } from '../../api/src/data-fixtures/provisioner';
+import { recordSemanticSnapshot } from '../../api/src/runs/semantic-snapshot-store';
+import { sha256 } from '../../api/src/runs/visual-baseline-store';
 import { isManualScenario, MANUAL_SCENARIO_MESSAGE } from '../../api/src/scenarios/scenario-tags';
 import { type ScreenshotStorage } from './screenshot-storage';
 
@@ -35,6 +41,7 @@ export type ExecutionClaim = {
   targetProvider: string | null;
   automation?: unknown;
   writeAuthorizationAt?: Date | null;
+  autoRepair?: boolean | null;
 };
 
 function resolveWsEndpoint(claim: ExecutionClaim): { wsEndpoint: string | null; error: string | null } {
@@ -220,33 +227,137 @@ export async function runTestRun(
       outputDir, browser: targetBrowser, wsEndpoint,
     }), { encoding: 'utf8' });
 
-    if (await shouldStop()) {
-      await finishStopped();
-      return;
-    }
-    const outcome = await spawnPlaywright(workdir, configPath, log, shouldStop);
-    if (await shouldStop()) {
-      await finishStopped();
-      return;
-    }
-    const report = await readReport(workdir).catch(() => null);
-    const summary = summariseReport(report, outcome.exitCode);
-    const { evidence, evidenceKey } = await uploadEvidence(workdir, report, storage, summary.status, log);
+    // Bucle de reintento guiado por el diagnóstico (Entrega 5 del loop de
+    // autoreparación). Un intento normal + hasta uno más si el flag
+    // AUTOQA_AUTO_RETRY=1 está activo y la estrategia es ejecutable por el
+    // runner. El workdir se reutiliza entre intentos; Playwright pisa su
+    // trace/screenshots/report y autoqa-semantic.json, de modo que la
+    // evidencia final siempre refleja el último intento.
+    // Tope de intentos FIJO: 1 inicial + 1 reintento. No consulta
+    // RepairStrategy.maxRetries (p. ej. retry-with-backoff recomienda 2): esa
+    // recomendación se persiste para la UI y un orquestador futuro, pero el
+    // bucle inline de hoy reintenta a lo sumo una vez. Al ampliar la
+    // auto-reparación, honrar maxRetries aquí.
+    const MAX_ATTEMPTS = 2;
+    const repairAttempts: Array<Record<string, unknown>> = [];
+    let extraEnv: Record<string, string> = {};
+    let attemptIndex = 0;
+    let lastSummary: ReturnType<typeof summariseReport> | null = null;
+    let lastEvidence: Awaited<ReturnType<typeof uploadEvidence>> | null = null;
+    let lastProviderSessionUrl: string | null = null;
+    let lastDiagnosisPayload: Prisma.InputJsonValue | undefined;
+    let lastRepair: RepairStrategy | null = null;
+    while (attemptIndex < MAX_ATTEMPTS) {
+      attemptIndex++;
+      if (await shouldStop()) { await finishStopped(); return; }
+      const outcome = await spawnPlaywright(workdir, configPath, log, shouldStop, extraEnv);
+      if (await shouldStop()) { await finishStopped(); return; }
+      const report = await readReport(workdir).catch(() => null);
+      const summary = summariseReport(report, outcome.exitCode);
+      const evidenceInfo = await uploadEvidence(workdir, report, storage, summary.status, log);
+      const providerSessionUrl = extractProviderSessionUrl(report, claim.targetProvider);
+      lastSummary = summary;
+      lastEvidence = evidenceInfo;
+      lastProviderSessionUrl = providerSessionUrl;
+      lastDiagnosisPayload = undefined;
+      lastRepair = null;
+      if (summary.status === 'FAILED' || summary.status === 'BLOCKED') {
+        const diagnosis = diagnoseFailure({
+          status: summary.status,
+          errorMessage: summary.errorMessage ?? null,
+          errorCode: summary.errorCode,
+          durationMs: summary.durationMs,
+          hasTrace: Boolean(evidenceInfo.evidence?.trace),
+          hasScreenshots: Boolean(evidenceInfo.evidence?.screenshots?.length),
+        });
+        const repair = recommendRepair(diagnosis);
+        lastRepair = repair;
+        repairAttempts.push({
+          attempt: attemptIndex,
+          status: summary.status,
+          category: diagnosis.category,
+          confidence: diagnosis.confidence,
+          strategy: repair.strategy,
+          errorMessage: summary.errorMessage?.slice(0, 500) ?? null,
+        });
+        lastDiagnosisPayload = {
+          ...serializeDiagnosis(diagnosis),
+          repair: { ...serializeRepair(repair), attempts: repairAttempts.slice() },
+        } as unknown as Prisma.InputJsonValue;
+      }
 
-    const providerSessionUrl = extractProviderSessionUrl(report, claim.targetProvider);
+      if (summary.status === 'PASSED' || summary.status === 'SKIPPED') break;
+      if (attemptIndex >= MAX_ATTEMPTS) break;
+      // El flag puede llegar por env del worker o por el propio TestRun
+      // (botón "Reintentar con estrategia"). Combinamos ambos para no exigir
+      // encender el worker en modo auto-repair globalmente.
+      const perRunEnv = { ...process.env, AUTOQA_AUTO_RETRY: claim.autoRepair ? '1' : (process.env.AUTOQA_AUTO_RETRY ?? '0') };
+      if (!lastRepair || !isStrategyAutomatable(lastRepair.strategy, perRunEnv)) break;
+
+      // regenerate-data: busca un DataFixture del escenario+entorno y lo
+      // provisiona antes del reintento. Si no hay fixture, degrada: ningún
+      // retry puede regenerar datos sin pasos declarativos.
+      if (lastRepair.strategy === 'regenerate-data') {
+        if (!claim.scenarioId || !claim.environmentId) break;
+        const provisioned = await maybeProvisionDataFixture(prisma, claim.scenarioId, claim.environmentId, log);
+        if (!provisioned) break;
+      }
+
+      extraEnv = buildRepairEnv(lastRepair);
+      const backoff = Math.min(lastRepair.backoffMs, 60000);
+      log('INFO', `auto-repair: strategy=${lastRepair.strategy} backoffMs=${backoff}`);
+      if (backoff > 0) await new Promise(resolve => setTimeout(resolve, backoff));
+    }
+
+    // Snapshot semántico mejor-esfuerzo (lo escribe el test.afterEach del spec).
+    // Refleja el último intento porque el archivo se sobreescribe.
+    let semanticRaw: unknown = null;
+    try {
+      const text = await readFile(join(workdir, 'autoqa-semantic.json'), 'utf8');
+      semanticRaw = JSON.parse(text);
+    } catch { /* ausente o inválido: la captura es opcional. */ }
+
+    // Screenshot visual del último intento. finishRun compara el hash con el
+    // baseline para componer evidence.visual. Solo subimos el PNG cuando se va a
+    // referenciar: si el hash coincide con el baseline actual ('unchanged'), el
+    // baseline ya tiene su imagen y subir otra sería un blob huérfano — una
+    // subida por CADA run verde. En first-baseline y changed sí se usa (la
+    // aprobación manual adopta la imagen del 'changed' desde evidence.visual).
+    let visualHash: string | null = null;
+    let visualImageKey: string | null = null;
+    try {
+      const bytes = await readFile(join(workdir, 'autoqa-visual.png'));
+      visualHash = sha256(bytes);
+      let baselineHash: string | null = null;
+      if (claim.scenarioId) {
+        try {
+          const baseline = await prisma.scenarioVisualBaseline.findFirst({
+            where: { scenarioId: claim.scenarioId, environmentId: claim.environmentId },
+            select: { hash: true },
+          });
+          baselineHash = baseline?.hash ?? null;
+        } catch { /* baseline no legible: lo tratamos como que falta y subimos. */ }
+      }
+      if (baselineHash !== visualHash) {
+        visualImageKey = await storage.put(bytes, { contentType: 'image/png' }).catch(() => null);
+      }
+    } catch { /* captura visual opcional. */ }
+
+    if (!lastSummary || !lastEvidence) { await fail('worker-crashed', 'no-attempt-completed'); return; }
     await finishRun(prisma, claim, startedAt, {
-      status: summary.status === 'PASSED' ? 'COMPLETED' : 'FAILED',
-      errorCode: summary.status === 'PASSED' ? null : (summary.errorCode ?? 'test-failed'),
+      status: lastSummary.status === 'PASSED' ? 'COMPLETED' : 'FAILED',
+      errorCode: lastSummary.status === 'PASSED' ? null : (lastSummary.errorCode ?? 'test-failed'),
       specText: spec,
-      providerSessionUrl,
+      providerSessionUrl: lastProviderSessionUrl,
       targetBrowser,
     }, {
-      status: summary.status,
-      durationMs: summary.durationMs,
-      errorMessage: summary.errorMessage?.slice(0, 4000) ?? null,
-      evidenceKey,
-      evidence: evidence as unknown as Prisma.InputJsonValue,
-    });
+      status: lastSummary.status,
+      durationMs: lastSummary.durationMs,
+      errorMessage: lastSummary.errorMessage?.slice(0, 4000) ?? null,
+      evidenceKey: lastEvidence.evidenceKey,
+      evidence: lastEvidence.evidence as unknown as Prisma.InputJsonValue,
+      diagnosis: lastDiagnosisPayload,
+    }, semanticRaw ? { rawSnapshot: semanticRaw, steps } : undefined, visualHash ? { hash: visualHash, imageKey: visualImageKey } : null);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     log('ERROR', 'worker-crashed: ' + message);
@@ -258,7 +369,7 @@ export async function runTestRun(
 
 type SpawnOutcome = { exitCode: number | null };
 
-function spawnPlaywright(workdir: string, configPath: string, log: Logger, shouldStop: () => Promise<boolean>): Promise<SpawnOutcome> {
+function spawnPlaywright(workdir: string, configPath: string, log: Logger, shouldStop: () => Promise<boolean>, extraEnv: Record<string, string> = {}): Promise<SpawnOutcome> {
   return new Promise((resolvePromise, rejectPromise) => {
     const windows = process.platform === 'win32';
     const cli = require.resolve('@playwright/test/cli');
@@ -267,7 +378,7 @@ function spawnPlaywright(workdir: string, configPath: string, log: Logger, shoul
     const nodePath = [modules, process.env.NODE_PATH].filter(Boolean).join(delimiter);
     const child = spawn(process.execPath, [cli, 'test', '--config', resolve(configPath)], {
       cwd: workdir,
-      env: { ...process.env, NODE_PATH: nodePath },
+      env: { ...process.env, NODE_PATH: nodePath, ...extraEnv },
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
       detached: !windows,
@@ -485,8 +596,189 @@ async function uploadEvidence(
       if (repair) manifest.frameRepair = repair;
     } catch { /* La ejecución puede no tener un diagnóstico de marcos. */ }
   }
-  const hasAnything = manifest.trace || manifest.video || manifest.screenshots.length || manifest.frameRepair;
+
+  // Auditoría axe-core, opt-in a nivel de worker (requiere @axe-core/playwright
+  // instalado). Si el archivo no existe o no se puede parsear, se omite.
+  try {
+    const raw = await readFile(join(workdir, 'autoqa-axe.json'), 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.engine === 'autoqa-axe@1' && Array.isArray(parsed.violations)) {
+      manifest.axe = {
+        engine: 'autoqa-axe@1',
+        capturedAt: typeof parsed.capturedAt === 'string' ? parsed.capturedAt : new Date().toISOString(),
+        url: typeof parsed.url === 'string' ? parsed.url.slice(0, 500) : undefined,
+        violations: parsed.violations.slice(0, 200).map((v: any) => ({
+          id: String(v.id ?? ''),
+          impact: ['minor', 'moderate', 'serious', 'critical'].includes(v.impact) ? v.impact : null,
+          help: String(v.help ?? ''),
+          helpUrl: typeof v.helpUrl === 'string' ? v.helpUrl.slice(0, 500) : undefined,
+          nodes: Array.isArray(v.nodes) ? v.nodes.slice(0, 20).map((n: any) => ({
+            target: Array.isArray(n.target) ? n.target.slice(0, 5).map((t: any) => String(t).slice(0, 200)) : [],
+            failureSummary: typeof n.failureSummary === 'string' ? n.failureSummary.slice(0, 500) : null,
+          })) : [],
+        })),
+      };
+    }
+  } catch { /* El worker puede no tener axe o la URL puede no auditarse. */ }
+
+  const hasAnything = manifest.trace || manifest.video || manifest.screenshots.length || manifest.frameRepair || manifest.axe;
   return { evidence: hasAnything ? manifest : null, evidenceKey: manifest.trace };
+}
+
+// Recalcula ScenarioFlakiness leyendo la ventana de resultados recientes del
+// escenario (ordenada por `createdAt`, con `id` de desempate) y aplicando el
+// motor puro. Corre TRAS el COMMIT del TestResult (ya visible) y de forma
+// mejor-esfuerzo: un fallo aquí no revierte el run.
+// Busca un DataFixture asociado al par (scenarioId, environmentId) y lo
+// provisiona. Devuelve true si el provisioner terminó OK y el reintento
+// puede seguir; false si no hay fixture o hubo fallo (el bucle degrada).
+async function maybeProvisionDataFixture(
+  prisma: PrismaClient, scenarioId: string, environmentId: string, log: Logger,
+): Promise<boolean> {
+  try {
+    const fixture = await prisma.dataFixture.findFirst({
+      where: { scenarioId, environmentId }, select: { steps: true },
+      orderBy: { updatedAt: 'desc' },
+    });
+    if (!fixture) {
+      log('INFO', 'auto-repair: regenerate-data sin DataFixture asociado; se salta el retry');
+      return false;
+    }
+    const steps: FixtureStep[] = readFixtureSteps(fixture.steps);
+    if (steps.length === 0) return false;
+    const environment = await prisma.environment.findFirst({
+      where: { id: environmentId }, select: {
+        baseUrl: true, allowedHosts: true, allowedPaths: true, excludedPaths: true,
+        authorizationConfirmed: true, readOnly: true,
+      },
+    });
+    if (!environment?.baseUrl || !environment.authorizationConfirmed || environment.readOnly) {
+      log('WARN', 'auto-repair: regenerate-data sin entorno autorizado escribible; se salta');
+      return false;
+    }
+    const allowedHosts = Array.isArray(environment.allowedHosts)
+      ? environment.allowedHosts.filter((h): h is string => typeof h === 'string') : [];
+    const allowedPaths = Array.isArray(environment.allowedPaths)
+      ? environment.allowedPaths.map(entry => typeof entry === 'string' ? entry : (entry && typeof entry === 'object' && typeof (entry as Record<string, unknown>).path === 'string' ? (entry as Record<string, string>).path : null)).filter((x): x is string => !!x) : [];
+    const excludedPaths = Array.isArray(environment.excludedPaths)
+      ? environment.excludedPaths.map(entry => typeof entry === 'string' ? entry : (entry && typeof entry === 'object' && typeof (entry as Record<string, unknown>).path === 'string' ? (entry as Record<string, string>).path : null)).filter((x): x is string => !!x) : [];
+    const result = await provisionFixture(steps, {
+      baseUrl: environment.baseUrl, allowedHosts, allowedPaths, excludedPaths,
+    });
+    if (!result.ok) {
+      log('WARN', 'auto-repair: provision falló: ' + (result.error ?? 'unknown'));
+      return false;
+    }
+    log('INFO', 'auto-repair: data fixture provisionado (' + result.results.length + ' pasos)');
+    return true;
+  } catch (error) {
+    log('WARN', 'auto-repair: provision excepción: ' + (error instanceof Error ? error.message : String(error)));
+    return false;
+  }
+}
+
+// Reutilizable: lee evidence (Json) y devuelve el objeto o {}.
+function parseJsonObject(value: unknown): Record<string, unknown> {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return { ...value as Record<string, unknown> };
+  return {};
+}
+
+type DbClient = PrismaClient | Prisma.TransactionClient;
+
+// Lee el baseline visual actual y compone el objeto `evidence.visual` con el
+// estado real (first-baseline/unchanged/changed) SIN escribir. La única
+// escritura del baseline (first-baseline) se hace tras el COMMIT en
+// `persistVisualBaseline`, para que un conflicto de escritura no aborte la
+// transacción que persiste el TestRun/TestResult. `shouldCreate` indica si hay
+// que crear el baseline después. En `changed` se preserva el anterior para que
+// la aprobación manual lo renueve.
+async function previewVisual(client: DbClient, scenarioId: string, environmentId: string | null, hash: string, imageKey: string | null): Promise<{ audit: Record<string, unknown>; shouldCreate: boolean }> {
+  const existing = await client.scenarioVisualBaseline.findFirst({
+    where: { scenarioId, environmentId }, select: { hash: true },
+  });
+  const capturedAt = new Date().toISOString();
+  if (!existing) {
+    return { audit: { status: 'first-baseline', hash, imageKey: imageKey ?? undefined, capturedAt }, shouldCreate: true };
+  }
+  if (existing.hash === hash) {
+    return { audit: { status: 'unchanged', hash, imageKey: imageKey ?? undefined, capturedAt }, shouldCreate: false };
+  }
+  return { audit: { status: 'changed', hash, previousHash: existing.hash, imageKey: imageKey ?? undefined, capturedAt }, shouldCreate: false };
+}
+
+// Crea el baseline visual inicial. Idempotente frente a carreras: si otro run
+// lo creó entre el preview y aquí, el índice único lo rechaza y el llamador lo
+// absorbe con `.catch` (es mejor-esfuerzo, fuera de la transacción crítica).
+async function persistVisualBaseline(client: DbClient, scenarioId: string, environmentId: string | null, hash: string, imageKey: string | null): Promise<void> {
+  await client.scenarioVisualBaseline.create({ data: { scenarioId, environmentId, hash, imageKey } });
+}
+
+// Traducción de la estrategia de reparación a variables de entorno que el
+// spec y el config de Playwright ya saben leer:
+//   - retry-with-longer-timeout  → AUTOQA_EXTRA_TIMEOUT_MS: amplía el timeout global
+//   - dismiss-dialogs-and-retry  → AUTOQA_DISMISS_DIALOGS=1: auto-dismiss de diálogos
+//   - retry-with-backoff / retry-once-fresh-worker: solo esperar y relanzar
+function buildRepairEnv(repair: RepairStrategy): Record<string, string> {
+  switch (repair.strategy) {
+    case 'retry-with-longer-timeout': return { AUTOQA_EXTRA_TIMEOUT_MS: '30000' };
+    case 'dismiss-dialogs-and-retry': return { AUTOQA_DISMISS_DIALOGS: '1' };
+    default: return {};
+  }
+}
+
+async function refreshFlakiness(client: DbClient, scenarioId: string): Promise<void> {
+  const windowSize = DEFAULT_FLAKINESS_CONFIG.windowSize;
+  const results = await client.testResult.findMany({
+    where: { scenarioId },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: windowSize,
+    select: { status: true, diagnosis: true },
+  });
+  if (results.length === 0) return;
+  const samples: FlakinessResultSample[] = results
+    .slice()
+    .reverse()
+    .map(record => {
+      const diagnosis = readDiagnosis(record.diagnosis);
+      const diagnosisCategory: FailureCategory | null = diagnosis ? diagnosis.category : null;
+      const status = record.status as FlakinessResultSample['status'];
+      return { status, diagnosisCategory };
+    });
+  const previous = await client.scenarioFlakiness.findUnique({ where: { scenarioId }, select: { state: true } });
+  const previousState: FlakinessState = (previous?.state as FlakinessState) ?? 'ACTIVE';
+  const snapshot = applyFlakiness(previousState, samples);
+  const latest = samples[samples.length - 1];
+  const now = new Date();
+  const quarantinedAt = snapshot.state === 'QUARANTINED' && previousState !== 'QUARANTINED' ? now : undefined;
+  const promotedAt = snapshot.state === 'ACTIVE' && previousState !== 'ACTIVE' ? now : undefined;
+  await client.scenarioFlakiness.upsert({
+    where: { scenarioId },
+    create: {
+      scenarioId,
+      state: snapshot.state,
+      score: snapshot.score,
+      flips: snapshot.flips,
+      consecutivePasses: snapshot.consecutivePasses,
+      windowSize: snapshot.windowSize,
+      lastResultStatus: latest.status,
+      lastDiagnosisCategory: latest.diagnosisCategory,
+      updatedAt: now,
+      quarantinedAt: quarantinedAt ?? null,
+      promotedAt: promotedAt ?? null,
+    },
+    update: {
+      state: snapshot.state,
+      score: snapshot.score,
+      flips: snapshot.flips,
+      consecutivePasses: snapshot.consecutivePasses,
+      windowSize: snapshot.windowSize,
+      lastResultStatus: latest.status,
+      lastDiagnosisCategory: latest.diagnosisCategory,
+      updatedAt: now,
+      ...(quarantinedAt ? { quarantinedAt } : {}),
+      ...(promotedAt ? { promotedAt } : {}),
+    },
+  });
 }
 
 async function finishRun(
@@ -495,13 +787,31 @@ async function finishRun(
   startedAt: number,
   data: Pick<Prisma.TestRunUncheckedUpdateInput, 'status' | 'errorCode' | 'specText' | 'providerSessionUrl' | 'targetBrowser'>,
   result?: Omit<Prisma.TestResultUncheckedCreateInput, 'runId' | 'scenarioId'>,
+  semantic?: { rawSnapshot: unknown; steps: ReadonlyArray<{ ordinal: number; action: string; data?: string | null }> },
+  visual?: { hash: string; imageKey: string | null } | null,
 ): Promise<void> {
   const completedAt = new Date();
-  await prisma.$transaction(async tx => {
+  // Agregaciones derivadas a ejecutar DESPUÉS del COMMIT. Se recogen dentro de
+  // la transacción (con la lectura ya hecha para `evidence.visual`) pero se
+  // escriben fuera: un fallo en flakiness/snapshot/baseline (p.ej. conflicto de
+  // escritura concurrente sobre ScenarioFlakiness) no debe abortar la
+  // transacción que persiste TestRun/TestResult. En Postgres, una sentencia que
+  // falla aborta la transacción entera; atrapar el error en JS no la recupera,
+  // así que el `.catch` solo es seguro fuera de la transacción crítica.
+  type DerivedAggregations = {
+    scenarioId: string;
+    environmentId: string | null;
+    visual: { hash: string; imageKey: string | null; shouldCreate: boolean } | null;
+    semantic?: { rawSnapshot: unknown; steps: ReadonlyArray<{ ordinal: number; action: string; data?: string | null }> };
+  };
+
+  // La transacción DEVUELVE las agregaciones a ejecutar después (no muta una
+  // variable del closure: eso rompe el análisis de flujo de TS).
+  const aggregate = await prisma.$transaction<DerivedAggregations | null>(async tx => {
     const [run] = await tx.$queryRaw<{ errorCode: string | null }[]>`
       SELECT "errorCode" FROM "TestRun" WHERE id = ${claim.id} AND status = 'RUNNING' FOR UPDATE
     `;
-    if (!run) return;
+    if (!run) return null;
     const canceled = run.errorCode === RUN_STOP_REQUESTED;
     await tx.testRun.update({
       where: { id: claim.id },
@@ -510,15 +820,49 @@ async function finishRun(
         completedAt,
       },
     });
+    let agg: DerivedAggregations | null = null;
     if (!canceled && result && claim.scenarioId) {
-      await tx.testResult.create({ data: { ...result, runId: claim.id, scenarioId: claim.scenarioId } });
+      // Solo LECTURA del baseline dentro de la transacción: compone
+      // `evidence.visual` con el status real y persiste en el mismo registro sin
+      // un segundo write. La escritura del baseline va tras el COMMIT.
+      let resultData: typeof result = result;
+      let visualPlan: { hash: string; imageKey: string | null; shouldCreate: boolean } | null = null;
+      if (visual) {
+        const preview = await previewVisual(tx, claim.scenarioId, claim.environmentId, visual.hash, visual.imageKey).catch(() => null);
+        if (preview) {
+          const evidenceObj = parseJsonObject(result.evidence);
+          const mergedEvidence = { ...evidenceObj, visual: preview.audit };
+          resultData = { ...result, evidence: mergedEvidence as unknown as Prisma.InputJsonValue };
+          visualPlan = { hash: visual.hash, imageKey: visual.imageKey, shouldCreate: preview.shouldCreate };
+        }
+      }
+      await tx.testResult.create({ data: { ...resultData, runId: claim.id, scenarioId: claim.scenarioId } });
+      agg = { scenarioId: claim.scenarioId, environmentId: claim.environmentId, visual: visualPlan, semantic };
     }
-    if (!claim.runKey) return;
+    if (!claim.runKey) return agg;
     const project = await tx.project.findUnique({ where: { id: claim.projectId }, select: { organizationId: true } });
-    if (!project?.organizationId) return;
+    if (!project?.organizationId) return agg;
     await tx.meteredRun.updateMany({
       where: { projectId: claim.projectId, organizationId: project.organizationId, runKey: claim.runKey, completedAt: null },
       data: { browserSeconds: Math.max(1, Math.round((completedAt.getTime() - startedAt) / 1000)), completedAt },
     });
+    return agg;
   });
+
+  // Fuera de la transacción crítica: el TestResult ya está commiteado y visible.
+  // Cada agregación falla de forma aislada sin revertir el run.
+  if (aggregate) {
+    if (aggregate.visual?.shouldCreate) {
+      await persistVisualBaseline(prisma, aggregate.scenarioId, aggregate.environmentId, aggregate.visual.hash, aggregate.visual.imageKey).catch(() => null);
+    }
+    await refreshFlakiness(prisma, aggregate.scenarioId).catch(() => null);
+    if (aggregate.semantic) {
+      await recordSemanticSnapshot(prisma, {
+        scenarioId: aggregate.scenarioId,
+        environmentId: aggregate.environmentId,
+        rawSnapshot: aggregate.semantic.rawSnapshot,
+        steps: aggregate.semantic.steps,
+      }).catch(() => null);
+    }
+  }
 }

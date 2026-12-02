@@ -129,6 +129,48 @@ export class RunsController {
     return this.service.applyFrameRepair(projectId, runId, resultId, workspace);
   }
 
+  @Post('projects/:projectId/runs/:runId/results/:resultId/retry-with-repair')
+  @RequiresRole('EDITOR')
+  @RequiresPlanCapability('BROWSER_TESTS')
+  retryWithRepair(
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('runId', ParseUUIDPipe) runId: string,
+    @Param('resultId', ParseUUIDPipe) resultId: string,
+    @CurrentWorkspace() workspace: Workspace,
+  ) {
+    return this.service.retryWithRepair(projectId, runId, resultId, workspace);
+  }
+
+  @Get('projects/:projectId/scenarios/:scenarioId/visual-baseline/image')
+  @RequiresPlanCapability('BROWSER_TESTS')
+  @Header('Content-Type', 'image/png')
+  @Header('Cache-Control', 'private, max-age=86400')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async visualBaselineImage(
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('scenarioId', ParseUUIDPipe) scenarioId: string,
+    @Query('environmentId') environmentId: string | undefined,
+    @CurrentWorkspace() workspace: Workspace,
+    @Res({ passthrough: true }) response: HttpResponse,
+  ) {
+    const envId = environmentId && isUUID(environmentId) ? environmentId : null;
+    const bytes = await this.service.visualBaselineImage(projectId, scenarioId, envId, workspace);
+    response.setHeader('Content-Length', String(bytes.byteLength));
+    return new StreamableFile(bytes);
+  }
+
+  @Post('projects/:projectId/runs/:runId/results/:resultId/approve-visual-baseline')
+  @RequiresRole('EDITOR')
+  @RequiresPlanCapability('BROWSER_TESTS')
+  approveVisualBaseline(
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('runId', ParseUUIDPipe) runId: string,
+    @Param('resultId', ParseUUIDPipe) resultId: string,
+    @CurrentWorkspace() workspace: Workspace,
+  ) {
+    return this.service.approveVisualBaseline(projectId, runId, resultId, workspace);
+  }
+
   @Get('projects/:projectId/runs/:runId/diff')
   @RequiresPlanCapability('BROWSER_TESTS')
   diff(
