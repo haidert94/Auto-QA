@@ -1,0 +1,61 @@
+{
+  "owners": {
+    "requirement": [
+      "analisis",
+      "casos-escenarios"
+    ],
+    "scenario": [
+      "casos-escenarios",
+      "codigo"
+    ],
+    "route": [
+      "flujos-exploracion"
+    ],
+    "result": [
+      "ejecucion",
+      "resultados-reporte"
+    ]
+  },
+  "modules": {
+    ".": {
+      "title": "Raíz de AutoQA",
+      "description": "Reúne la aplicación web, la API, el worker de pruebas y la documentación. Fede la usa para consultas generales y Versionado para revisar cambios del repositorio."
+    },
+    "apps/api/src/automation": {
+      "title": "Flujo de automatización",
+      "description": "Coordina «Automatizar proyecto»: convierte documentos a Markdown, prepara la revisión de requisitos y el IPA, y genera y guarda los casos de los tipos de prueba aprobados. El generador directo de Playwright está en Escenarios."
+    },
+    "apps/api/src/documents": {
+      "title": "Documentos y requisitos",
+      "description": "Gestiona la carga, clasificación y revisión de documentos. Extrae requisitos y criterios de aceptación, registra sus fuentes y calcula la preparación para automatizar (IPA)."
+    },
+    "apps/api/src/exploration": {
+      "title": "API de exploración",
+      "description": "Valida entornos y URLs, encola exploraciones autorizadas y expone las páginas observadas, sus capturas y las diferencias entre exploraciones."
+    },
+    "apps/api/src/icsp": {
+      "title": "Calidad de la suite (ICSP)",
+      "description": "Reúne requisitos, escenarios y ejecuciones para calcular el índice de calidad de la suite de pruebas y guardar su evolución."
+    },
+    "apps/api/src/quality": {
+      "title": "Validación de automatizaciones",
+      "description": "Evalúa la salud del código generado y gestiona la validación de automatizaciones antes de usarlas como pruebas."
+    },
+    "apps/api/src/reports": {
+      "title": "Reportes y evidencias",
+      "description": "Presenta resultados de calidad y evidencias. Exporta el reporte y el grafo con la trazabilidad entre requisitos, escenarios y resultados."
+    },
+    "apps/api/src/scenarios": {
+      "title": "Escenarios y Playwright",
+      "description": "Crea y mantiene escenarios de prueba ligados a requisitos. Prepara scripts de Playwright y automatizaciones de calidad a partir de esos escenarios."
+    },
+    "apps/explorer": {
+      "title": "Worker de pruebas",
+      "description": "Contiene el proceso que toma trabajos de exploración, automatización y pruebas de la cola. Ejecuta los trabajos y guarda resultados y evidencias."
+    },
+    "apps/explorer/src": {
+      "title": "Motor de exploración y ejecución",
+      "description": "Contiene el código del worker. El explorador recorre páginas autorizadas y registra rutas, capturas e inventarios para usarlos al diseñar pruebas."
+    }
+  }
+}

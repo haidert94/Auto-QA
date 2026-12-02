@@ -1,0 +1,20 @@
+{
+  "name": "Elena",
+  "description": "Elena ejecuta las pruebas en el entorno configurado y guarda los resultados y la evidencia. Si una prueba falla, puede proponer una solución que confirmas con el botón Aplicar solución.",
+  "area": "Automatización",
+  "role": "subagente",
+  "scope": "apps/explorer",
+  "color": "#fb7185",
+  "mode": "read",
+  "model": "haiku",
+  "routing": [
+    "ejecutar pruebas",
+    "ejecuta las pruebas",
+    "ejecutar prueba",
+    "ejecución",
+    "repetir ejecución",
+    "resultado de ejecución",
+    "evidencia de ejecución"
+  ],
+  "note": "Elena.md"
+}

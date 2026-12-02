@@ -1,0 +1,19 @@
+{
+  "name": "Diego",
+  "description": "Diego convierte los escenarios en código: pasos y validaciones de Playwright, además de los archivos para las pruebas de Disponibilidad, Lighthouse, k6 y UX.",
+  "area": "Automatización",
+  "role": "subagente",
+  "scope": "apps/api/src/automation",
+  "color": "#fbbf24",
+  "mode": "read",
+  "model": "haiku",
+  "routing": [
+    "playwright",
+    "generar código",
+    "script de pruebas",
+    "aserciones",
+    "selectores",
+    "automatizar"
+  ],
+  "note": "Diego.md"
+}

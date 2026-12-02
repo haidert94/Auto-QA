@@ -1,0 +1,20 @@
+{
+  "name": "Clara",
+  "area": "Calidad",
+  "role": "subagente",
+  "scope": "apps/api/src/icsp",
+  "color": "#e879f9",
+  "description": "Revisa cómo se calcula e interpreta el índice de calidad de la suite de pruebas.",
+  "routing": [
+    "icsp",
+    "indicador",
+    "indicadores",
+    "métrica",
+    "métricas",
+    "índice de calidad",
+    "calidad de la suite"
+  ],
+  "mode": "read",
+  "model": "haiku",
+  "note": "Clara.md"
+}

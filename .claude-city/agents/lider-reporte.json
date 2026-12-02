@@ -1,0 +1,11 @@
+{
+  "name": "Lucía",
+  "area": "Reporte",
+  "role": "jefe",
+  "scope": "apps/api/src/reports",
+  "color": "#38bdf8",
+  "description": "Coordina los reportes y la trazabilidad de resultados y evidencias.",
+  "mode": "read",
+  "model": "haiku",
+  "note": "Lucía.md"
+}

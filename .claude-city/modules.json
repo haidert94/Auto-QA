@@ -1,0 +1,104 @@
+{
+  "source": "docs/REQUIREMENTS.md",
+  "modules": [
+    {
+      "id": "datos",
+      "name": "Datos",
+      "description": "Carga, almacenamiento, análisis documental y trazabilidad de requisitos.",
+      "routing": [
+        "documentos",
+        "ipa",
+        "validar archivo"
+      ],
+      "scope": ".",
+      "files": [
+        "apps/api/src/documents/documents.service.ts",
+        "apps/api/src/documents/document-analysis.ts",
+        "apps/api/src/documents/readiness.ts",
+        "prisma/schema.prisma",
+        "docs/DOCUMENTS.md"
+      ]
+    },
+    {
+      "id": "escenarios",
+      "name": "Escenarios",
+      "description": "Creación de casos, criterios de aceptación, pasos y exportación de escenarios.",
+      "routing": [
+        "escenarios",
+        "gherkin",
+        "casos"
+      ],
+      "scope": ".",
+      "files": [
+        "apps/api/src/scenarios/scenarios.service.ts",
+        "apps/api/src/scenarios/scenario-export.ts",
+        "apps/api/src/scenarios/scenario-tags.ts"
+      ]
+    },
+    {
+      "id": "automatizacion",
+      "name": "Automatización",
+      "description": "Generación de automatizaciones y ejecución por los trabajadores de Explorer.",
+      "routing": [
+        "automatización",
+        "playwright",
+        "ejecución"
+      ],
+      "scope": ".",
+      "files": [
+        "apps/api/src/automation/automation.service.ts",
+        "apps/api/src/automation/pipeline-runner.ts",
+        "apps/explorer/src/automation-runner.ts",
+        "apps/explorer/src/execution-runner.ts"
+      ]
+    },
+    {
+      "id": "exploracion",
+      "name": "Exploración",
+      "description": "Inventario de flujos y pantallas dentro de los entornos autorizados.",
+      "routing": [
+        "exploración",
+        "flujo observado"
+      ],
+      "scope": ".",
+      "files": [
+        "apps/api/src/exploration/explorations.service.ts",
+        "apps/explorer/src/explorer.ts",
+        "docs/EXPLORER_DEPLOY.md"
+      ]
+    },
+    {
+      "id": "calidad",
+      "name": "Calidad",
+      "description": "Validación de automatizaciones, salud de código y cálculo de ICSP.",
+      "routing": [
+        "calidad",
+        "icsp",
+        "salud de código"
+      ],
+      "scope": ".",
+      "files": [
+        "apps/api/src/quality/automation-validation.service.ts",
+        "apps/api/src/quality/code-health.service.ts",
+        "apps/api/src/icsp/icsp-calculator.ts",
+        "docs/QUALITY_MODEL.md"
+      ]
+    },
+    {
+      "id": "reporte",
+      "name": "Reporte",
+      "description": "Resultados, evidencias y grafo de trazabilidad.",
+      "routing": [
+        "reportes",
+        "evidencia",
+        "grafo"
+      ],
+      "scope": ".",
+      "files": [
+        "apps/api/src/reports/reports.service.ts",
+        "apps/api/src/reports/reports.controller.ts",
+        "apps/api/src/reports/quality-results.ts"
+      ]
+    }
+  ]
+}

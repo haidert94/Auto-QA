@@ -1,0 +1,11 @@
+{
+  "name": "Sara",
+  "area": "Calidad",
+  "role": "jefe",
+  "scope": "apps/api/src/quality",
+  "color": "#c084fc",
+  "description": "Coordina la revisión de la calidad de las automatizaciones y la interpretación del ICSP.",
+  "mode": "read",
+  "model": "haiku",
+  "note": "Sara.md"
+}

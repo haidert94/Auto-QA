@@ -1,0 +1,19 @@
+{
+  "name": "Nora",
+  "area": "Escenarios",
+  "role": "subagente",
+  "scope": "apps/api/src/scenarios",
+  "color": "#86efac",
+  "description": "Diseña y revisa escenarios de prueba con trazabilidad a los requisitos.",
+  "routing": [
+    "escenario",
+    "escenarios",
+    "casos de prueba",
+    "caso de prueba",
+    "precondiciones",
+    "resultado esperado"
+  ],
+  "mode": "read",
+  "model": "haiku",
+  "note": "Nora.md"
+}

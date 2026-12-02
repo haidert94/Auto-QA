@@ -1,0 +1,22 @@
+{
+  "name": "Eva",
+  "area": "Datos",
+  "role": "subagente",
+  "scope": "apps/api/src/documents",
+  "color": "#34d399",
+  "description": "Valida si un archivo cumple los formatos, la estructura y las reglas del módulo documental.",
+  "routing": [
+    "validar archivo",
+    "validar documento",
+    "archivo",
+    "valide",
+    "valida",
+    "validación documental",
+    "formato",
+    "convertir documento",
+    "clasificar documento"
+  ],
+  "mode": "read",
+  "model": "haiku",
+  "note": "Eva.md"
+}

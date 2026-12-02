@@ -1,0 +1,11 @@
+{
+  "name": "Martín",
+  "area": "Automatización",
+  "role": "jefe",
+  "scope": "apps/api/src/automation",
+  "color": "#f59e0b",
+  "description": "Coordina la generación de código de pruebas y el análisis de ejecuciones.",
+  "mode": "read",
+  "model": "haiku",
+  "note": "Martín.md"
+}

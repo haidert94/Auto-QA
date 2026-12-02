@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "room": {
+    "w": 19,
+    "d": 20,
+    "floor": "wood",
+    "wall": "#cfe6df"
+  },
+  "desks": {
+    "analisis": {
+      "x": 3.5,
+      "z": 6.5,
+      "rot": 180
+    },
+    "codigo": {
+      "x": -0.5,
+      "z": -4,
+      "rot": 0
+    },
+    "conversion": {
+      "x": -4.5,
+      "z": 6.5,
+      "rot": 180
+    },
+    "ejecucion": {
+      "x": -0.5,
+      "z": 6.5,
+      "rot": 180
+    },
+    "escenarios": {
+      "x": 3.5,
+      "z": -4,
+      "rot": 0
+    },
+    "admin": {
+      "x": -8.45,
+      "z": -0.5,
+      "rot": 90
+    }
+  },
+  "items": [
+    {
+      "id": "p1",
+      "kind": "plant",
+      "x": -9,
+      "z": 9,
+      "rot": 0
+    },
+    {
+      "id": "p2",
+      "kind": "plant",
+      "x": 5.5,
+      "z": -4,
+      "rot": 0
+    },
+    {
+      "id": "r1",
+      "kind": "rug",
+      "x": 8,
+      "z": 1,
+      "rot": 90,
+      "color": "#c4906b"
+    },
+    {
+      "id": "l1",
+      "kind": "lamp",
+      "x": -9,
+      "z": 5.5,
+      "rot": 0
+    },
+    {
+      "id": "plant-ixtjv",
+      "kind": "plant",
+      "x": -9,
+      "z": 4.5,
+      "rot": 0
+    },
+    {
+      "id": "sofa-fdlv8",
+      "kind": "sofa",
+      "x": -9.05,
+      "z": 7.5,
+      "rot": 90,
+      "color": "#5b8fb9"
+    },
+    {
+      "id": "divider-60hau",
+      "kind": "divider",
+      "x": -8.5,
+      "z": 1.5,
+      "rot": 0
+    },
+    {
+      "id": "divider-uts64",
+      "kind": "divider",
+      "x": -8.5,
+      "z": -2.5,
+      "rot": 0
+    }
+  ]
+}

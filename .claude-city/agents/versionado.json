@@ -1,0 +1,11 @@
+{
+  "name": "Versionado",
+  "description": "Revisa los cambios del repositorio y prepara una rama de trabajo para publicarlos con confirmación.",
+  "area": "Versionado",
+  "role": "subagente",
+  "scope": ".",
+  "tool": "git",
+  "color": "#67e8f9",
+  "mode": "read",
+  "note": "Versionado.md"
+}

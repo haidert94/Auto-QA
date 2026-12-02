@@ -1,0 +1,11 @@
+{
+  "name": "Carla",
+  "description": "Carla lidera Escenarios y coordina el diseño de casos de prueba a partir de requisitos verificables.",
+  "area": "Escenarios",
+  "role": "jefe",
+  "scope": "apps/api/src/scenarios",
+  "color": "#a3e635",
+  "mode": "read",
+  "model": "haiku",
+  "note": "Carla.md"
+}

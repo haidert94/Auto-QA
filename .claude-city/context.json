@@ -1,0 +1,33 @@
+{
+  "source": "docs/REQUIREMENTS.md",
+  "areas": {
+    "": {
+      "requirements": ["RF-10", "RF-15", "RF-18"],
+      "paths": ["apps/web/app", "prisma"]
+    },
+    "Datos": {
+      "requirements": ["#Documentación"],
+      "paths": ["docs/DOCUMENTS.md"]
+    },
+    "Escenarios": {
+      "requirements": ["#Escenarios", "RF-08", "RF-09", "RF-10"],
+      "paths": ["apps/api/test/scenarios.test.cjs"]
+    },
+    "Automatización": {
+      "requirements": ["RF-13", "RF-14", "RF-15"],
+      "paths": ["apps/api/test/automation-validation.test.cjs", "apps/api/src/runs"]
+    },
+    "Reporte": {
+      "requirements": ["#Reporte", "RF-10", "RF-16", "RF-18"],
+      "paths": ["apps/web/app/api/projects/[projectId]/report", "apps/api/test/work-graph.test.cjs"]
+    },
+    "Calidad": {
+      "requirements": ["#Calidad"],
+      "paths": ["docs/QUALITY_MODEL.md"]
+    },
+    "Exploración": {
+      "requirements": ["#Exploración", "RF-02", "RF-11", "RF-12"],
+      "paths": ["docs/EXPLORER_DEPLOY.md"]
+    }
+  }
+}

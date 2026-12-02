@@ -1,0 +1,11 @@
+{
+  "name": "Pablo",
+  "area": "Exploración",
+  "role": "jefe",
+  "scope": "apps/api/src/exploration",
+  "color": "#fb7185",
+  "description": "Coordina la exploración de flujos de QA y la revisión de hallazgos.",
+  "mode": "read",
+  "model": "haiku",
+  "note": "Pablo.md"
+}
