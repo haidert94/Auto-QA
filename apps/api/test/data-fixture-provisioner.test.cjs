@@ -100,3 +100,97 @@ test('inyecta Content-Type JSON cuando hay body y no se declaró header', async 
   // calls[0].body es el JSON serializado
   assert.equal(calls[0].body, '{"foo":1}');
 });
+
+// --- Chaining, interpolación y aserciones de respuesta ---
+
+// fetch que responde con un body JSON según la URL/método.
+function fakeFetchJson(responder) {
+  const calls = [];
+  const impl = async (url, init) => {
+    calls.push({ url, method: init.method, body: init.body ?? null, headers: init.headers });
+    const { status = 200, json } = responder({ url, method: init.method, body: init.body });
+    return { status, body: json === undefined ? undefined : JSON.stringify(json) };
+  };
+  return { impl, calls };
+}
+
+test('captura un valor de la respuesta y lo interpola en el paso siguiente', async () => {
+  const { impl, calls } = fakeFetchJson(({ method }) => {
+    if (method === 'POST') return { status: 201, json: { id: 'u-42', nested: { orderId: 7 } } };
+    return { status: 200, json: { ok: true } };
+  });
+  const result = await provisionFixture([
+    { method: 'POST', path: '/api/users', body: { name: 'x' }, capture: { userId: 'id', ordId: 'nested.orderId' } },
+    { method: 'GET', path: '/api/users/{{userId}}/orders/{{ordId}}' },
+  ], env, { fetchImpl: impl, resolver });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.results[0].captured, ['userId', 'ordId']);
+  // el segundo fetch resolvió las variables
+  assert.ok(calls[1].url.endsWith('/api/users/u-42/orders/7'));
+});
+
+test('interpola variables también en el body del paso siguiente', async () => {
+  const f = fakeFetchJson(({ method }) => method === 'POST'
+    ? { status: 201, json: { id: 'tok-9' } }
+    : { status: 200, json: {} });
+  const result = await provisionFixture([
+    { method: 'POST', path: '/api/login', body: {}, capture: { token: 'id' } },
+    { method: 'POST', path: '/api/orders', body: { auth: '{{token}}', items: 1 } },
+  ], env, { fetchImpl: f.impl, resolver });
+  assert.equal(result.ok, true);
+  assert.equal(f.calls[1].body, '{"auth":"tok-9","items":1}');
+});
+
+test('expectBody equals pasa y falla correctamente', async () => {
+  const ok = fakeFetchJson(() => ({ status: 200, json: { status: 'active', count: 3 } }));
+  const good = await provisionFixture([
+    { method: 'GET', path: '/api/x', expectBody: [{ path: 'status', equals: 'active' }, { path: 'count', equals: 3 }] },
+  ], env, { fetchImpl: ok.impl, resolver });
+  assert.equal(good.ok, true);
+
+  const bad = await provisionFixture([
+    { method: 'GET', path: '/api/x', expectBody: [{ path: 'status', equals: 'inactive' }] },
+  ], env, { fetchImpl: ok.impl, resolver });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.error, 'assertion-failed');
+});
+
+test('expectBody contains y exists', async () => {
+  const f = fakeFetchJson(() => ({ status: 200, json: { message: 'orden creada OK', data: { id: 1 } } }));
+  const r = await provisionFixture([
+    { method: 'GET', path: '/api/x', expectBody: [
+      { path: 'message', contains: 'creada' },
+      { path: 'data.id', exists: true },
+      { path: 'data.missing', exists: false },
+    ] },
+  ], env, { fetchImpl: f.impl, resolver });
+  assert.equal(r.ok, true);
+});
+
+test('capture-missing aborta cuando el path no existe', async () => {
+  const f = fakeFetchJson(() => ({ status: 200, json: { other: 1 } }));
+  const r = await provisionFixture([
+    { method: 'GET', path: '/api/x', capture: { id: 'nope' } },
+  ], env, { fetchImpl: f.impl, resolver });
+  assert.equal(r.ok, false);
+  assert.equal(r.error, 'capture-missing');
+});
+
+test('response-not-json aborta si se pide body y no es JSON', async () => {
+  const impl = async () => ({ status: 200, body: 'texto plano' });
+  const r = await provisionFixture([
+    { method: 'GET', path: '/api/x', expectBody: [{ path: 'a', exists: true }] },
+  ], env, { fetchImpl: impl, resolver });
+  assert.equal(r.ok, false);
+  assert.equal(r.error, 'response-not-json');
+});
+
+test('readFixtureSteps parsea capture y expectBody válidos', () => {
+  const [step] = readFixtureSteps([
+    { method: 'GET', path: '/api/x',
+      capture: { userId: 'id', 'bad name': 'x' },
+      expectBody: [{ path: 'status', equals: 'ok' }, { path: 'x', contains: 'y' }, { bad: true }] },
+  ]);
+  assert.deepEqual(step.capture, { userId: 'id' });
+  assert.equal(step.expectBody.length, 2);
+});

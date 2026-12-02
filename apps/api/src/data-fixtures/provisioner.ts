@@ -9,8 +9,20 @@ import { validateExplorationUrl, defaultResolver, type AddressResolver, type Gua
 
 export const MAX_STEPS = 20;
 export const MAX_BODY_BYTES = 64 * 1024;
+export const MAX_RESPONSE_BYTES = 256 * 1024;
 export const DEFAULT_TIMEOUT_MS = 15000;
 const ALLOWED_METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE', 'PATCH']);
+const VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+
+// Aserción sobre el cuerpo JSON de la respuesta. Exactamente UNA condición por
+// entrada: equals (igualdad profunda), contains (substring sobre el valor
+// stringificado) o exists (presencia del path).
+export type FixtureAssertion = {
+  path: string;
+  equals?: unknown;
+  contains?: string;
+  exists?: boolean;
+};
 
 export type FixtureStep = {
   method: string;
@@ -18,6 +30,11 @@ export type FixtureStep = {
   body?: unknown;
   headers?: Record<string, string>;
   expectStatus?: number[];
+  // Chaining: extrae valores del cuerpo JSON de la respuesta a un contexto que
+  // los pasos siguientes interpolan con {{nombre}}. Mapa nombre -> json-path.
+  capture?: Record<string, string>;
+  // Contract testing ligero: aserciones sobre el cuerpo de la respuesta.
+  expectBody?: FixtureAssertion[];
 };
 
 export type ProvisionEnvironment = {
@@ -34,6 +51,7 @@ export type ProvisionStepResult = {
   status: number | null;
   ok: boolean;
   durationMs: number;
+  captured?: string[];
   error?: string;
 };
 
@@ -44,12 +62,20 @@ export type ProvisionResult = {
   error?: string;
 };
 
-export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal: AbortSignal }) => Promise<{ status: number }>;
+export type FetchResponse = { status: number; body?: string };
+export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal: AbortSignal }) => Promise<FetchResponse>;
 
 export function defaultFetch(): FetchLike {
   return async (url, init) => {
     const response = await fetch(url, { ...init, redirect: 'manual' });
-    return { status: response.status };
+    // Leemos el cuerpo acotado para habilitar capture/expectBody sin exponerse
+    // a respuestas enormes. Si no es texto legible, body queda undefined.
+    let body: string | undefined;
+    try {
+      const text = await response.text();
+      body = text.length > MAX_RESPONSE_BYTES ? text.slice(0, MAX_RESPONSE_BYTES) : text;
+    } catch { /* respuesta sin cuerpo legible */ }
+    return { status: response.status, body };
   };
 }
 
@@ -73,11 +99,33 @@ export function readFixtureSteps(raw: unknown): FixtureStep[] {
     const expectStatus = Array.isArray(step.expectStatus)
       ? step.expectStatus.filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 100 && n < 600).slice(0, 10)
       : undefined;
+
+    const capture: Record<string, string> = {};
+    if (step.capture && typeof step.capture === 'object' && !Array.isArray(step.capture)) {
+      for (const [name, jsonPath] of Object.entries(step.capture as Record<string, unknown>)) {
+        if (VAR_NAME.test(name) && typeof jsonPath === 'string' && jsonPath.length <= 200) capture[name] = jsonPath;
+      }
+    }
+
+    const expectBody: FixtureAssertion[] = [];
+    if (Array.isArray(step.expectBody)) {
+      for (const raw of step.expectBody.slice(0, 20)) {
+        if (!raw || typeof raw !== 'object') continue;
+        const a = raw as Record<string, unknown>;
+        if (typeof a.path !== 'string' || a.path.length > 200) continue;
+        if ('equals' in a) expectBody.push({ path: a.path, equals: a.equals });
+        else if (typeof a.contains === 'string') expectBody.push({ path: a.path, contains: a.contains.slice(0, 500) });
+        else if (a.exists === true || a.exists === false) expectBody.push({ path: a.path, exists: a.exists });
+      }
+    }
+
     steps.push({
       method, path,
       ...(step.body !== undefined ? { body: step.body } : {}),
       ...(Object.keys(headers).length ? { headers } : {}),
       ...(expectStatus ? { expectStatus } : {}),
+      ...(Object.keys(capture).length ? { capture } : {}),
+      ...(expectBody.length ? { expectBody } : {}),
     });
   }
   return steps;
@@ -105,11 +153,14 @@ export async function provisionFixture(
   };
 
   const results: ProvisionStepResult[] = [];
+  const context: Record<string, string> = {};
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i];
-    const url = resolveUrl(base, step.path);
+    // Interpola {{var}} con lo capturado en pasos previos (chaining).
+    const interpolatedPath = interpolate(step.path, context);
+    const url = resolveUrl(base, interpolatedPath);
     if (!url) {
-      results.push({ index: i, method: step.method, url: step.path, status: null, ok: false, durationMs: 0, error: 'invalid-path' });
+      results.push({ index: i, method: step.method, url: interpolatedPath, status: null, ok: false, durationMs: 0, error: 'invalid-path' });
       return { ok: false, results, abortedAt: i, error: 'invalid-path' };
     }
     // Guard ASÍNCRONO: además del alcance (host/path), resuelve DNS y bloquea
@@ -121,23 +172,59 @@ export async function provisionFixture(
       results.push({ index: i, method: step.method, url, status: null, ok: false, durationMs: 0, error: 'scope-rejected:' + guard.issue });
       return { ok: false, results, abortedAt: i, error: 'scope-rejected' };
     }
-    const bodyText = step.body !== undefined ? safeStringify(step.body) : undefined;
+    const bodyText = step.body !== undefined ? safeStringify(interpolateDeep(step.body, context)) : undefined;
     if (bodyText && Buffer.byteLength(bodyText, 'utf8') > MAX_BODY_BYTES) {
       results.push({ index: i, method: step.method, url, status: null, ok: false, durationMs: 0, error: 'body-too-large' });
       return { ok: false, results, abortedAt: i, error: 'body-too-large' };
     }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
-    const headers: Record<string, string> = { ...step.headers };
+    const headers: Record<string, string> = {};
+    for (const [k, v] of Object.entries(step.headers ?? {})) headers[k] = interpolate(v, context);
     if (bodyText && !hasHeader(headers, 'content-type')) headers['Content-Type'] = 'application/json';
     const startedAt = Date.now();
     try {
       const response = await fetchImpl(url, { method: step.method, headers, body: bodyText, signal: controller.signal });
       const durationMs = Date.now() - startedAt;
       const expected = step.expectStatus ?? [200, 201, 202, 204];
-      const ok = expected.includes(response.status);
-      results.push({ index: i, method: step.method, url, status: response.status, ok, durationMs });
-      if (!ok) return { ok: false, results, abortedAt: i, error: 'unexpected-status' };
+      if (!expected.includes(response.status)) {
+        results.push({ index: i, method: step.method, url, status: response.status, ok: false, durationMs, error: 'unexpected-status' });
+        return { ok: false, results, abortedAt: i, error: 'unexpected-status' };
+      }
+      // El cuerpo se parsea como JSON solo si capture o expectBody lo piden.
+      const needsBody = (step.capture && Object.keys(step.capture).length > 0) || (step.expectBody && step.expectBody.length > 0);
+      let parsed: unknown;
+      if (needsBody) {
+        try { parsed = response.body ? JSON.parse(response.body) : undefined; }
+        catch {
+          results.push({ index: i, method: step.method, url, status: response.status, ok: false, durationMs, error: 'response-not-json' });
+          return { ok: false, results, abortedAt: i, error: 'response-not-json' };
+        }
+      }
+      // Aserciones de contrato sobre la respuesta.
+      if (step.expectBody) {
+        for (const assertion of step.expectBody) {
+          const detail = evalAssertion(parsed, assertion);
+          if (detail) {
+            results.push({ index: i, method: step.method, url, status: response.status, ok: false, durationMs, error: 'assertion-failed:' + detail });
+            return { ok: false, results, abortedAt: i, error: 'assertion-failed' };
+          }
+        }
+      }
+      // Captura para los pasos siguientes (chaining).
+      const captured: string[] = [];
+      if (step.capture) {
+        for (const [name, jsonPath] of Object.entries(step.capture)) {
+          const value = getJsonPath(parsed, jsonPath);
+          if (value === undefined) {
+            results.push({ index: i, method: step.method, url, status: response.status, ok: false, durationMs, error: 'capture-missing:' + name });
+            return { ok: false, results, abortedAt: i, error: 'capture-missing' };
+          }
+          context[name] = typeof value === 'string' ? value : JSON.stringify(value);
+          captured.push(name);
+        }
+      }
+      results.push({ index: i, method: step.method, url, status: response.status, ok: true, durationMs, ...(captured.length ? { captured } : {}) });
     } catch (err) {
       const durationMs = Date.now() - startedAt;
       const message = err instanceof Error ? err.message : String(err);
@@ -148,6 +235,67 @@ export async function provisionFixture(
     }
   }
   return { ok: true, results };
+}
+
+// Reemplaza {{var}} por el valor del contexto. Una var sin valor queda tal cual
+// (se detectará como path/estado inválido aguas abajo).
+function interpolate(text: string, context: Record<string, string>): string {
+  return text.replace(/\{\{\s*([A-Za-z_][A-Za-z0-9_]{0,63})\s*\}\}/g, (match, name: string) =>
+    Object.prototype.hasOwnProperty.call(context, name) ? context[name] : match);
+}
+
+// Interpola recursivamente los strings de un valor (body objeto/array).
+function interpolateDeep(value: unknown, context: Record<string, string>): unknown {
+  if (typeof value === 'string') return interpolate(value, context);
+  if (Array.isArray(value)) return value.map(v => interpolateDeep(v, context));
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) out[k] = interpolateDeep(v, context);
+    return out;
+  }
+  return value;
+}
+
+// Dot-path sobre JSON: "a.b.0.c". Devuelve undefined si no existe.
+function getJsonPath(root: unknown, jsonPath: string): unknown {
+  const parts = jsonPath.split('.').filter(Boolean);
+  let current: unknown = root;
+  for (const part of parts) {
+    if (current === null || current === undefined) return undefined;
+    if (Array.isArray(current)) {
+      const idx = Number(part);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= current.length) return undefined;
+      current = current[idx];
+    } else if (typeof current === 'object') {
+      if (!Object.prototype.hasOwnProperty.call(current, part)) return undefined;
+      current = (current as Record<string, unknown>)[part];
+    } else {
+      return undefined;
+    }
+  }
+  return current;
+}
+
+// Devuelve null si la aserción pasa, o un detalle corto del fallo.
+function evalAssertion(root: unknown, assertion: FixtureAssertion): string | null {
+  const value = getJsonPath(root, assertion.path);
+  if (assertion.exists !== undefined) {
+    const present = value !== undefined;
+    return present === assertion.exists ? null : `${assertion.path} exists=${present}`;
+  }
+  if (assertion.contains !== undefined) {
+    const text = value === undefined ? '' : (typeof value === 'string' ? value : JSON.stringify(value));
+    return text.includes(assertion.contains) ? null : `${assertion.path} no contiene "${assertion.contains}"`;
+  }
+  // equals: igualdad profunda por JSON canónico.
+  return deepEqual(value, assertion.equals) ? null : `${assertion.path} != esperado`;
+}
+
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== typeof b) return false;
+  if (a && b && typeof a === 'object') return JSON.stringify(a) === JSON.stringify(b);
+  return false;
 }
 
 function resolveUrl(base: URL, path: string): string | null {

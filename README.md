@@ -286,7 +286,14 @@ Cada proyecto puede declarar `DataFixture` que describen cómo regenerar datos a
 - `DELETE /api/projects/:id/data-fixtures/:fixtureId` — borra.
 - `POST /api/projects/:id/data-fixtures/:fixtureId/provision` — ejecuta los pasos ahora.
 
-El provisioner rechaza paths fuera del allowlist del entorno (reutiliza `validateExplorationUrlSync` del url-guard), impone timeout de 15s, cap de 64 KiB de body y aborta al primer status no esperado. Solo acepta entornos con `authorizationConfirmed=true` y `readOnly=false`. Con `AUTOQA_AUTO_RETRY=1`, cuando el diagnóstico recomienda `regenerate-data`, el runner busca un DataFixture del par `(scenarioId, environmentId)` y lo provisiona antes del reintento; si no hay fixture asociado, degrada a manual-review en caliente. Para administrarlos sin tocar la API, usa **Fábrica de datos de prueba** (link desde Datos del proyecto o `/projects/:id/data-fixtures`): lista, edita el JSON de pasos y dispara **Provisionar** con el resultado paso a paso en pantalla. La migración `20261201080000_data_fixture` crea la tabla. Para probar el provisioner sin red: `npm.cmd run test:data-fixtures`.
+El provisioner rechaza paths fuera del allowlist del entorno (reutiliza el url-guard con resolución DNS y bloqueo SSRF de IPs privadas/metadata), impone timeout de 15s, cap de 64 KiB de body y aborta al primer status no esperado. Solo acepta entornos con `authorizationConfirmed=true` y `readOnly=false`. Con `AUTOQA_AUTO_RETRY=1`, cuando el diagnóstico recomienda `regenerate-data`, el runner busca un DataFixture del par `(scenarioId, environmentId)` y lo provisiona antes del reintento; si no hay fixture asociado, degrada a manual-review en caliente. Para administrarlos sin tocar la API, usa **Fábrica de datos de prueba** (link desde Datos del proyecto o `/projects/:id/data-fixtures`): lista, edita el JSON de pasos y dispara **Provisionar** con el resultado paso a paso en pantalla. La migración `20261201080000_data_fixture` crea la tabla. Para probar el provisioner sin red: `npm.cmd run test:data-fixtures`.
+
+Cada paso admite, además de `method`/`path`/`body`/`headers`/`expectStatus`, dos campos que lo convierten en un motor ligero de pruebas de API con **chaining**:
+
+- `capture`: mapa `nombre -> json-path` que extrae valores del cuerpo JSON de la respuesta (p. ej. `{ "userId": "id", "ord": "data.order.id" }`). Esos valores se interpolan en los pasos siguientes con `{{nombre}}` dentro de `path`, `headers` y `body`. Así se resuelven dependencias de datos (crear usuario → capturar id → crear orden para ese id).
+- `expectBody`: lista de aserciones sobre la respuesta — `{ path, equals }` (igualdad profunda), `{ path, contains }` (substring) o `{ path, exists }` (presencia). Permite validar contratos sin herramienta aparte. Un fallo aborta con `assertion-failed`.
+
+El cuerpo solo se parsea como JSON cuando el paso usa `capture` o `expectBody`; si no es JSON válido, aborta con `response-not-json`, y un `capture` sin valor con `capture-missing`.
 
 ### Observabilidad del propio AutoQA
 
