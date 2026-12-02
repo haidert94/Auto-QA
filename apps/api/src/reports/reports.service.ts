@@ -1,4 +1,5 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { AssessmentType } from '@prisma/client';
 import { projectScope, type Workspace } from '../commerce/workspace.guard';
 import { DocumentsService } from '../documents/documents.service';
 import { SCREENSHOT_READER, type ScreenshotReader } from '../exploration/screenshot-storage';
@@ -10,6 +11,13 @@ import { computeIcsp } from '../icsp/icsp-calculator';
 import { readQualitySuiteActivity } from '../scenarios/quality-suite-activity';
 import { PrismaService } from '../prisma.service';
 import { ACTIVE_RUN_STATUSES, REPORT_WHILE_RUNNING, REPORT_WITHOUT_RUNS } from '../runs/run-report-policy';
+import { exportWorkGraph } from './work-graph';
+import { readAutorepairOverview, type AutorepairOverview } from './autorepair-overview';
+import { readRiskOverview, type RiskOverview } from './risk-overview';
+import { readPrImpact, type PrImpactInput, type PrImpactReport } from './pr-impact';
+import { readAccessibilityOverview, type AccessibilityOverview } from './accessibility-overview';
+import { evaluateReleaseGate, type ReleaseGateReport } from './release-gate';
+import { readAutoqaMetrics, type AutoQaMetrics } from './autoqa-metrics';
 
 @Injectable()
 export class ReportsService {
@@ -20,9 +28,144 @@ export class ReportsService {
     @Inject(SCREENSHOT_READER) private readonly evidence: ScreenshotReader,
   ) {}
 
+  workGraph(projectId: string, workspace: Workspace) {
+    return exportWorkGraph(this.prisma, projectId, workspace);
+  }
+
   async quality(projectId: string, workspace: Workspace) {
     await this.ensureProject(projectId, workspace);
     return readQualityResults(this.prisma, projectId);
+  }
+
+  async autorepair(projectId: string, workspace: Workspace): Promise<AutorepairOverview> {
+    await this.ensureProject(projectId, workspace);
+    return readAutorepairOverview(this.prisma, projectId);
+  }
+
+  async risk(projectId: string, workspace: Workspace): Promise<RiskOverview> {
+    await this.ensureProject(projectId, workspace);
+    return readRiskOverview(this.prisma, projectId);
+  }
+
+  async prImpact(projectId: string, workspace: Workspace, input: PrImpactInput): Promise<PrImpactReport> {
+    await this.ensureProject(projectId, workspace);
+    return readPrImpact(this.prisma, projectId, input);
+  }
+
+  async accessibility(projectId: string, workspace: Workspace): Promise<AccessibilityOverview> {
+    await this.ensureProject(projectId, workspace);
+    return readAccessibilityOverview(this.prisma, projectId);
+  }
+
+  async autoqaMetrics(projectId: string, workspace: Workspace): Promise<AutoQaMetrics> {
+    await this.ensureProject(projectId, workspace);
+    return readAutoqaMetrics(this.prisma, projectId);
+  }
+
+  async getReleaseGateThresholds(projectId: string, workspace: Workspace) {
+    await this.ensureProject(projectId, workspace);
+    // `findUnique` devuelve una Promise (siempre truthy): sin `await`, el `??`
+    // nunca aplica el fallback y el endpoint devuelve null cuando no hay gate.
+    const row = await this.prisma.projectReleaseGate.findUnique({ where: { projectId } });
+    return row ?? { projectId, minIpa: null, minIcsp: null, maxQuarantinedScenarios: null, maxFailureRate: null, maxCriticalAxe: null, updatedAt: null };
+  }
+
+  async setReleaseGateThresholds(projectId: string, workspace: Workspace, body: unknown) {
+    await this.ensureProject(projectId, workspace);
+    const dto = this.parseGateDto(body);
+    return this.prisma.projectReleaseGate.upsert({
+      where: { projectId },
+      create: { projectId, ...dto },
+      update: { ...dto },
+    });
+  }
+
+  async evaluateReleaseGate(projectId: string, workspace: Workspace): Promise<ReleaseGateReport & { signals: Record<string, number | null>; thresholds: Record<string, number | null> }> {
+    await this.ensureProject(projectId, workspace);
+    const row = await this.prisma.projectReleaseGate.findUnique({ where: { projectId } });
+    const thresholds = {
+      minIpa: row?.minIpa ?? null,
+      minIcsp: row?.minIcsp ?? null,
+      maxQuarantinedScenarios: row?.maxQuarantinedScenarios ?? null,
+      maxFailureRate: row?.maxFailureRate ?? null,
+      maxCriticalAxe: row?.maxCriticalAxe ?? null,
+    };
+    const [ipa, icsp, quarantinedScenarios, failure, axe] = await Promise.all([
+      this.prisma.qualityAssessment.findFirst({ where: { projectId, type: AssessmentType.READINESS }, orderBy: { createdAt: 'desc' }, select: { score: true } }),
+      this.prisma.qualityAssessment.findFirst({ where: { projectId, type: AssessmentType.TEST_QUALITY }, orderBy: { createdAt: 'desc' }, select: { score: true } }),
+      this.prisma.scenarioFlakiness.count({ where: { scenario: { projectId }, state: 'QUARANTINED' } }),
+      this.computeRecentFailureRate(projectId),
+      readAccessibilityOverview(this.prisma, projectId),
+    ]);
+    const criticalAxe = axe.rules.filter(r => r.impact === 'critical').length;
+    const signals = {
+      ipaScore: ipa?.score ?? null,
+      icspScore: icsp?.score ?? null,
+      quarantinedScenarios,
+      failureRate: failure,
+      criticalAxeFindings: criticalAxe,
+    };
+    return { ...evaluateReleaseGate(thresholds, signals), signals, thresholds };
+  }
+
+  private async computeRecentFailureRate(projectId: string): Promise<number | null> {
+    const results = await this.prisma.testResult.findMany({
+      where: { scenario: { projectId, archivedAt: null } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 200,
+      select: { status: true },
+    });
+    if (results.length === 0) return null;
+    const counted = results.filter(r => r.status === 'PASSED' || r.status === 'FAILED' || r.status === 'BLOCKED');
+    if (counted.length === 0) return null;
+    const failed = counted.filter(r => r.status !== 'PASSED').length;
+    return Math.round((failed / counted.length) * 100) / 100;
+  }
+
+  private parseGateDto(body: unknown) {
+    if (!body || typeof body !== 'object') throw new BadRequestException('Cuerpo inválido.');
+    const raw = body as Record<string, unknown>;
+    const readInt = (key: string, min: number, max: number) => {
+      const value = raw[key];
+      if (value === null) return null;
+      if (typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max) return value;
+      if (value === undefined) return undefined;
+      throw new BadRequestException(`${key} inválido.`);
+    };
+    const readRate = (key: string) => {
+      const value = raw[key];
+      if (value === null) return null;
+      if (typeof value === 'number' && value >= 0 && value <= 1) return Math.round(value * 100) / 100;
+      if (value === undefined) return undefined;
+      throw new BadRequestException(`${key} inválido (0..1).`);
+    };
+    return {
+      minIpa: readInt('minIpa', 0, 100),
+      minIcsp: readInt('minIcsp', 0, 100),
+      maxQuarantinedScenarios: readInt('maxQuarantinedScenarios', 0, 10_000),
+      maxFailureRate: readRate('maxFailureRate'),
+      maxCriticalAxe: readInt('maxCriticalAxe', 0, 10_000),
+    };
+  }
+
+  async ignoreAxeRule(projectId: string, workspace: Workspace, ruleId: string, reason: string | null) {
+    await this.ensureProject(projectId, workspace);
+    const normalized = ruleId.trim().toLowerCase();
+    if (!/^[a-z0-9-]{1,120}$/.test(normalized)) throw new BadRequestException('ruleId inválido.');
+    const now = new Date();
+    return this.prisma.projectAxeIgnore.upsert({
+      where: { projectId_ruleId: { projectId, ruleId: normalized } },
+      create: { projectId, ruleId: normalized, reason: reason?.slice(0, 500) ?? null, createdByUserId: workspace.userId ?? null, createdAt: now },
+      update: { reason: reason?.slice(0, 500) ?? null, createdAt: now, createdByUserId: workspace.userId ?? null },
+      select: { ruleId: true, reason: true, createdAt: true },
+    });
+  }
+
+  async unignoreAxeRule(projectId: string, workspace: Workspace, ruleId: string) {
+    await this.ensureProject(projectId, workspace);
+    const normalized = ruleId.trim().toLowerCase();
+    if (!/^[a-z0-9-]{1,120}$/.test(normalized)) throw new BadRequestException('ruleId inválido.');
+    await this.prisma.projectAxeIgnore.deleteMany({ where: { projectId, ruleId: normalized } });
+    return { deleted: true };
   }
 
   async availabilityHistory(projectId: string, id: string, workspace: Workspace): Promise<AvailabilityCheck[]> {
