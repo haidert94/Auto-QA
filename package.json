@@ -24,6 +24,20 @@
     "test:playwright-generator": "npm --workspace apps/api run build && node --test apps/api/test/playwright-generator.test.cjs",
     "test:runs": "npm --workspace apps/api run build && npm --workspace apps/explorer run build && node --test apps/api/test/playwright-generator.test.cjs apps/api/test/screenshot-storage.test.cjs apps/explorer/test/execution-cancellation.test.cjs apps/explorer/test/execution-runner.test.cjs",
     "test:readiness": "npm --workspace apps/api run build && node --test apps/api/test/readiness.test.cjs",
+    "test:failure-diagnosis": "npm --workspace apps/api run build && node --test apps/api/test/failure-diagnosis.test.cjs",
+    "test:flakiness": "npm --workspace apps/api run build && node --test apps/api/test/flakiness-tracker.test.cjs",
+    "test:repair-registry": "npm --workspace apps/api run build && node --test apps/api/test/repair-registry.test.cjs",
+    "test:semantic-diff": "npm --workspace apps/api run build && node --test apps/api/test/semantic-diff.test.cjs",
+    "test:visual-baseline": "npm --workspace apps/api run build && node --test apps/api/test/visual-baseline-store.test.cjs",
+    "test:autorepair-overview": "npm --workspace apps/api run build && node --test apps/api/test/autorepair-overview.test.cjs",
+    "test:risk-overview": "npm --workspace apps/api run build && node --test apps/api/test/risk-overview.test.cjs",
+    "test:pr-impact": "npm --workspace apps/api run build && node --test apps/api/test/pr-impact.test.cjs",
+    "test:accessibility-overview": "npm --workspace apps/api run build && node --test apps/api/test/accessibility-overview.test.cjs",
+    "test:report-csv": "npm --workspace apps/api run build && node --test apps/api/test/report-csv.test.cjs",
+    "test:data-fixtures": "npm --workspace apps/api run build && node --test apps/api/test/data-fixture-provisioner.test.cjs",
+    "test:release-gate": "npm --workspace apps/api run build && node --test apps/api/test/release-gate.test.cjs",
+    "test:autoqa-metrics": "npm --workspace apps/api run build && node --test apps/api/test/autoqa-metrics.test.cjs",
+    "test:autorepair": "npm --workspace apps/api run build && node --test apps/api/test/failure-diagnosis.test.cjs apps/api/test/flakiness-tracker.test.cjs apps/api/test/repair-registry.test.cjs apps/api/test/semantic-diff.test.cjs",
     "test:icsp": "npm --workspace apps/api run build && node --test apps/api/test/icsp-calculator.test.cjs",
     "test:roles": "npm --workspace apps/api run build && node --test apps/api/test/roles.test.cjs",
     "test:diffs": "npm --workspace apps/api run build && node --test apps/api/test/diffs.test.cjs",
@@ -35,7 +49,13 @@
     "test:automation-validation": "npm --workspace apps/api run build && node --test apps/api/test/automation-validation.test.cjs",
     "test:request-filter": "npm --workspace apps/explorer run build && node --test apps/explorer/test/request-filter.test.cjs",
     "test:session": "npm --workspace apps/api run build && node --test apps/api/test/element-inventory.test.cjs apps/api/test/storage-state.test.cjs apps/api/test/storage-state-roundtrip.test.cjs",
-    "test:dsl-vocabulary": "npm --workspace apps/api run build && node --test apps/api/test/upload-fixtures.test.cjs apps/api/test/multi-tab.test.cjs"
+    "test:dsl-vocabulary": "npm --workspace apps/api run build && node --test apps/api/test/upload-fixtures.test.cjs apps/api/test/multi-tab.test.cjs",
+    "test:medicion": "npm --workspace apps/api run build && node --test scripts/medicion/test/medicion.test.cjs",
+    "medicion:diagnostico": "node scripts/medicion/exp2-diagnostico.cjs",
+    "medicion:flakiness": "node scripts/medicion/exp2-flakiness.cjs",
+    "medicion:reparacion": "node scripts/medicion/exp3-reparacion.cjs",
+    "medicion:generacion": "node scripts/medicion/exp1-generacion.cjs",
+    "medicion:emision": "node scripts/medicion/exp1b-emision.cjs"
   },
   "workspaces": [
     "apps/*"
@@ -46,6 +66,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1169.0",
+    "@axe-core/playwright": "^4.10.1",
     "@playwright/test": "^1.65.1",
     "@prisma/client": "^6.9.0",
     "chrome-launcher": "^1.2.3",

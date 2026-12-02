@@ -1,0 +1,48 @@
+{
+  "meta": {
+    "descripcion": "SEED de ejemplo (NO concluyente). Reemplázalo con >=30 fallos reales etiquetados a mano para medir de verdad.",
+    "esquema": "cases[].input = FailureDiagnosisInput; cases[].expectedCategory = causa REAL verificada por un humano"
+  },
+  "cases": [
+    {
+      "input": { "status": "FAILED", "errorMessage": "page.goto: net::ERR_NAME_NOT_RESOLVED at https://qa.example.com/login", "errorCode": "failed", "durationMs": 820, "hasTrace": true, "hasScreenshots": false },
+      "expectedCategory": "environment",
+      "note": "DNS caído"
+    },
+    {
+      "input": { "status": "FAILED", "errorMessage": "locator.click: Error: waiting for selector '#submit' not found; resolved to 0 elements", "errorCode": "failed", "durationMs": 5200, "hasTrace": true, "hasScreenshots": true },
+      "expectedCategory": "test",
+      "note": "selector desactualizado"
+    },
+    {
+      "input": { "status": "FAILED", "errorMessage": "expect(locator).toHaveText expected 'Total: $100.00' Expected string: 'Total: $100.00' Received: 'Total: $0.00'", "errorCode": "failed", "durationMs": 3100, "hasTrace": true, "hasScreenshots": true },
+      "expectedCategory": "product",
+      "note": "el carrito calcula mal el total: bug real"
+    },
+    {
+      "input": { "status": "FAILED", "errorMessage": "No se encontraron resultados para la búsqueda 'ABC123'", "errorCode": "failed", "durationMs": 2400, "hasTrace": true, "hasScreenshots": true },
+      "expectedCategory": "data",
+      "note": "faltan registros sembrados"
+    },
+    {
+      "input": { "status": "BLOCKED", "errorMessage": "worker-crashed: browser has been closed", "errorCode": "worker-crashed", "durationMs": 100, "hasTrace": false, "hasScreenshots": false },
+      "expectedCategory": "infra",
+      "note": "murió el worker"
+    },
+    {
+      "input": { "status": "FAILED", "errorMessage": "TimeoutError: locator.waitFor: Timeout 5000ms exceeded waiting for getByRole('button', { name: 'Pagar' })", "errorCode": "timeout", "durationMs": 5000, "hasTrace": true, "hasScreenshots": true },
+      "expectedCategory": "product",
+      "note": "TRAMPA: el botón Pagar nunca renderiza porque checkout está roto (bug real), pero el síntoma es un timeout. El motor probablemente dirá unknown/test."
+    },
+    {
+      "input": { "status": "FAILED", "errorMessage": "page.goto failed: 500 Internal Server Error", "errorCode": "failed", "durationMs": 1500, "hasTrace": true, "hasScreenshots": false },
+      "expectedCategory": "environment",
+      "note": "5xx de arranque"
+    },
+    {
+      "input": { "status": "FAILED", "errorMessage": "expect(page).toHaveURL expected '/dashboard' Received: '/login'", "errorCode": "failed", "durationMs": 2800, "hasTrace": true, "hasScreenshots": true },
+      "expectedCategory": "product",
+      "note": "login no redirige: bug real de navegación"
+    }
+  ]
+}

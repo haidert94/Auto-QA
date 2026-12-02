@@ -14,3 +14,16 @@ La entrega local disponible incluye onboarding, documentación e IPA. La clave d
 
 ## Definición de terminado por entrega
 Código revisable; migración reproducible; pruebas automatizadas relevantes; controles de seguridad para el alcance; documentación y comandos de ejecución; limitaciones explícitas.
+
+## Loop de autoreparación y observabilidad
+Capas construidas sobre el runner Playwright:
+1. **Diagnóstico determinista** de fallos en categorías `product | test | environment | data | infra | unknown` con confianza y señales (ver `apps/api/src/runs/failure-diagnosis.ts`).
+2. **Flakiness tracker** con estados ACTIVE / QUARANTINED / RECOVERING y bloqueo opt-in en suites.
+3. **Repair registry** con estrategias por categoría; el runner ejecuta en caliente `retry-with-longer-timeout`, `retry-with-backoff`, `retry-once-fresh-worker`, `dismiss-dialogs-and-retry` y `regenerate-data` cuando `AUTOQA_AUTO_RETRY=1`.
+4. **Diff semántico de UI** (árbol de accesibilidad) por (scenario, environment) con marca `uiReviewRequiredAt` y botón de reconocimiento.
+5. **Visual regression** con baseline por par (hash SHA-256 + imagen en storage) y aprobación manual con comparación lado a lado.
+6. **Auditoría axe-core** opcional (`@axe-core/playwright`) con panel de deuda técnica y reglas ignorables.
+7. **Fábrica de datos declarativa** (`DataFixture`) con provisioner que respeta el url-guard; el runner la invoca antes de `regenerate-data`.
+8. **Riesgo por módulo** y **PR impact** por `caseCode` y `affectedSteps` para que el CI corra solo los escenarios impactados.
+9. **Release gate** por umbrales (IPA, ICSP, cuarentena, tasa de fallo, axe críticos) con endpoint JSON para el CI.
+10. **Observabilidad** del propio loop: diagnósticos por categoría, tasa de recovery por retry, estrategias dominantes, counts de flakiness.

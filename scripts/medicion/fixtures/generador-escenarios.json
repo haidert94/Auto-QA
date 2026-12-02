@@ -1,0 +1,113 @@
+{
+  "meta": {
+    "descripcion": "Escenarios declarativos variados para medir la CAPA DE EMISIÓN del generador determinista (generateSpec). NO mide la generación por IA ni si los pasos son los correctos: eso es upstream y necesita el pipeline.",
+    "esquema": "GeneratorScenario[] = { id, title, expectedResult?, steps: [{ ordinal, action, data?, expected?, frames?, fallbacks?, tabScope? }] }"
+  },
+  "scenarios": [
+    {
+      "id": "s01-login", "title": "Login válido lleva al panel", "expectedResult": "Panel visible",
+      "steps": [
+        { "ordinal": 1, "action": "navigate: /login" },
+        { "ordinal": 2, "action": "fill-label: Correo", "data": "usuario@example.test" },
+        { "ordinal": 3, "action": "fill-label: Contraseña", "data": "fixture-password" },
+        { "ordinal": 4, "action": "click-text: Entrar" },
+        { "ordinal": 5, "action": "expect-url: /dashboard" }
+      ]
+    },
+    {
+      "id": "s02-busqueda", "title": "Búsqueda muestra resultados",
+      "steps": [
+        { "ordinal": 1, "action": "navigate: /catalogo" },
+        { "ordinal": 2, "action": "fill: #q", "data": "camisa" },
+        { "ordinal": 3, "action": "press: Enter" },
+        { "ordinal": 4, "action": "expect-text: resultados" }
+      ]
+    },
+    {
+      "id": "s03-carrito", "title": "Agregar al carrito actualiza el total",
+      "steps": [
+        { "ordinal": 1, "action": "navigate: /producto/123" },
+        { "ordinal": 2, "action": "click: button.add-to-cart", "fallbacks": ["click-text: Añadir", "click: [data-test=add]"] },
+        { "ordinal": 3, "action": "expect-visible: .cart-badge" },
+        { "ordinal": 4, "action": "expect-text: Total" }
+      ]
+    },
+    {
+      "id": "s04-filtros", "title": "Filtros por checkbox",
+      "steps": [
+        { "ordinal": 1, "action": "navigate: /catalogo" },
+        { "ordinal": 2, "action": "check: #filtro-oferta" },
+        { "ordinal": 3, "action": "expect-checked: #filtro-oferta" },
+        { "ordinal": 4, "action": "uncheck: #filtro-oferta" },
+        { "ordinal": 5, "action": "expect-hidden: .spinner" }
+      ]
+    },
+    {
+      "id": "s05-select", "title": "Selección de país",
+      "steps": [
+        { "ordinal": 1, "action": "navigate: /perfil" },
+        { "ordinal": 2, "action": "select: #pais", "data": "CO" },
+        { "ordinal": 3, "action": "select-label: Moneda", "data": "COP" },
+        { "ordinal": 4, "action": "expect-text: Colombia" }
+      ]
+    },
+    {
+      "id": "s06-upload", "title": "Subir comprobante",
+      "steps": [
+        { "ordinal": 1, "action": "navigate: /soporte/nuevo" },
+        { "ordinal": 2, "action": "upload: input[type=file]", "data": "fixture:pdf" },
+        { "ordinal": 3, "action": "click-text: Enviar" },
+        { "ordinal": 4, "action": "expect-text: recibido" }
+      ]
+    },
+    {
+      "id": "s07-tabs", "title": "Enlace abre pestaña secundaria",
+      "steps": [
+        { "ordinal": 1, "action": "navigate: /ayuda" },
+        { "ordinal": 2, "action": "open-tab: terminos", "data": "terminos" },
+        { "ordinal": 3, "action": "expect-text: Términos", "tabScope": "terminos" },
+        { "ordinal": 4, "action": "close-tab: terminos" }
+      ]
+    },
+    {
+      "id": "s08-frames", "title": "Pago en iframe",
+      "steps": [
+        { "ordinal": 1, "action": "navigate: /checkout" },
+        { "ordinal": 2, "action": "fill: #card", "data": "4111111111111111", "frames": ["#payment-frame"] },
+        { "ordinal": 3, "action": "click-text: Pagar", "frames": ["#payment-frame"] },
+        { "ordinal": 4, "action": "expect-text: aprobado" }
+      ]
+    },
+    {
+      "id": "s09-hover", "title": "Menú por hover",
+      "steps": [
+        { "ordinal": 1, "action": "navigate: /" },
+        { "ordinal": 2, "action": "hover-text: Cuenta" },
+        { "ordinal": 3, "action": "click-text: Cerrar sesión" },
+        { "ordinal": 4, "action": "expect-url: /login" }
+      ]
+    },
+    {
+      "id": "s10-http", "title": "Health endpoint responde ok",
+      "steps": [
+        { "ordinal": 1, "action": "navigate: /status" },
+        { "ordinal": 2, "action": "expect-http-ok: /api/health" }
+      ]
+    },
+    {
+      "id": "s11-dragdrop", "title": "Reordenar por drag and drop",
+      "steps": [
+        { "ordinal": 1, "action": "navigate: /tablero" },
+        { "ordinal": 2, "action": "drag-to: .card-1", "data": ".columna-hecho" },
+        { "ordinal": 3, "action": "expect-visible: .columna-hecho .card-1" }
+      ]
+    },
+    {
+      "id": "s12-sin-assert", "title": "Caso sin aserción (debe marcarlo el linter)",
+      "steps": [
+        { "ordinal": 1, "action": "navigate: /" },
+        { "ordinal": 2, "action": "click-text: Entrar" }
+      ]
+    }
+  ]
+}

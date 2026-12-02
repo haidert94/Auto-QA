@@ -1,5 +1,9 @@
 # AutoQA
 
+Desde el detalle de un proyecto, **Exportar grafo** descarga un JSON con requisitos, escenarios, rutas observadas y resultados guardados para abrirlos en **Grafo del equipo → Importar grafo de AutoQA** de Claude City. La exportación usa el acceso del proyecto y conserva hasta 64 registros de cada tipo. Las rutas se exportan como rutas relativas al sitio, sin host, consulta ni fragmento.
+
+Claude City actualiza la sección **Contexto del proyecto** de las fichas de agentes a partir de los [requisitos del repositorio](docs/REQUIREMENTS.md) y de los cambios en sus módulos. La [configuración por área](.claude-city/context.json) indica qué requisitos usa cada equipo. Con el conector local abierto, las fichas se actualizan en segundo plano y se pueden incluir en la siguiente revisión de Versionado.
+
 AutoQA registra aplicaciones web autorizadas y su configuración de QA. Esta entrega permite crear, consultar y editar el registro desde una interfaz en español o desde la API. Lee [la visión del producto](docs/PRODUCT_VISION.md), [los requisitos](docs/REQUIREMENTS.md), [la arquitectura](docs/ARCHITECTURE.md), [el modelo de calidad](docs/QUALITY_MODEL.md) y [el roadmap](docs/ROADMAP.md) para conocer el proyecto completo.
 
 ## Arranque en Windows
@@ -216,6 +220,8 @@ La API valida el propietario declarado, el tipo y modo de acceso, HTTPS, la conf
 
 ## Migraciones y pruebas automatizadas
 
+> **Experimentos de medición de capacidad.** Para medir con números (no opinión) qué trabajo de automatización cubre el producto, ver [docs/EXPERIMENTS_MEDICION.md](docs/EXPERIMENTS_MEDICION.md). Los experimentos de diagnóstico, flakiness y reparación corren **offline, sin base de datos**: `npm.cmd run test:medicion` (smoke test) y `npm.cmd run medicion:diagnostico | medicion:flakiness | medicion:reparacion`.
+
 La migración inicial reproduce el esquema base con los enums válidos. La migración de onboarding agrega configuración, permisos y autorización por entorno. Conserva los datos existentes, copia la autorización histórica a su único entorno cuando corresponde y vuelve a borrador los registros previos con estado `READY` para que completen el alcance. Si Prisma reporta `P3005` en una base creada manualmente, compara su esquema con [la migración inicial](prisma/migrations/20261114000000_init/migration.sql). Solo si coinciden, registra esa migración con `npx.cmd prisma migrate resolve --applied 20261114000000_init` antes de aplicar las pendientes.
 
 En una terminal de pruebas independiente, crea una base separada y aplica las migraciones. El comando `createdb` es necesario una vez:
@@ -229,6 +235,102 @@ npm.cmd run test:onboarding
 ```
 
 La suite inicia NestJS en un puerto local, usa Prisma y PostgreSQL reales y elimina los proyectos sintéticos que crea. Cubre persistencia, estados, autorización, alcance, roles, restricciones y ediciones concurrentes. Para inspeccionar la base de desarrollo, abre otra terminal en la raíz y ejecuta `npx.cmd prisma studio`.
+
+### Diagnóstico determinista de fallos
+
+Al cerrar un `TestResult` con estado `FAILED` o `BLOCKED`, Explorer clasifica la causa en `product`, `test`, `environment`, `data`, `infra` o `unknown`, con una confianza entre 0 y 1 y la lista de señales que la respaldan. El resultado se guarda en `TestResult.diagnosis` (JSON) junto a la evidencia. El motor es determinista, no llama a IA y convive con la explicación en lenguaje natural que genera el agente de fallos. Para probarlo sin base de datos ejecuta `npm.cmd run test:failure-diagnosis`. La migración `20261201000000_test_result_diagnosis` agrega la columna sin tocar datos históricos; los resultados anteriores quedan con `diagnosis = NULL` hasta que vuelvan a ejecutarse.
+
+### Flakiness y cuarentena por escenario
+
+Tras cada `TestResult`, Explorer recalcula el agregado `ScenarioFlakiness` con las últimas 20 ejecuciones del escenario. Los fallos clasificados como `environment` o `infra` se excluyen: no son ruido del caso. El estado puede ser `ACTIVE`, `QUARANTINED` (score ≥ 0.3) o `RECOVERING`. Un escenario en `QUARANTINED` entra en `RECOVERING` tras tres pases consecutivos y vuelve a `ACTIVE` tras cinco más con score < 0.15. El motor es puro y se prueba sin base de datos con `npm.cmd run test:flakiness`. La migración `20261201010000_scenario_flakiness` crea la tabla; la cuarentena hoy solo se expone (no bloquea aún al runner, eso llegará en una entrega posterior).
+
+### Filtro, aviso y bloqueo de cuarentena
+
+Encima de la lista de **Escenarios** aparece un filtro por inestabilidad cuando el proyecto tiene escenarios en cuarentena o en recuperación. En el diálogo **Ejecutar suite**, si la selección incluye escenarios en cuarentena, se muestra un aviso con los primeros cinco títulos y un checkbox **Incluir escenarios en cuarentena** (opt-in). Sin ese checkbox la API responde `409` para los escenarios en cuarentena y continúa con el resto de la suite. `POST /scenarios/:id/runs` acepta `allowQuarantined: true` para saltarse el bloqueo desde clientes propios. El reintento manual desde el modal de evidencia (`retry-with-repair`) usa automáticamente `allowQuarantined=true` porque es intencional.
+
+### Reintento desde el modal de evidencia
+
+En **Reportes**, el modal de evidencia de una ejecución fallida ofrece el botón "Reintentar con estrategia" cuando `diagnosis.repair.strategy` es una de las ejecutables por el runner (`retry-with-longer-timeout`, `retry-with-backoff`, `retry-once-fresh-worker`, `dismiss-dialogs-and-retry`). El botón llama `POST /api/projects/:id/runs/:runId/results/:resultId/retry-with-repair`, que valida la estrategia con `isStrategyAutomatable` y encola un nuevo `TestRun` para el mismo escenario y entorno con `autoRepair=true`. El Explorer lee ese flag al reclamar el run y activa `AUTOQA_AUTO_RETRY=1` solo para ese run, sin tocar el flag global del worker. La migración `20261201030000_test_run_auto_repair` agrega la columna.
+
+### Recomendación de reparación y reintento automático
+
+A partir del diagnóstico, Explorer guarda una estrategia de reparación en `TestResult.diagnosis.repair`: `retry-with-longer-timeout` para selectores que no aparecieron a tiempo, `dismiss-dialogs-and-retry` cuando la página se cerró por un diálogo, `retry-with-backoff` para caídas de entorno, `retry-once-fresh-worker` para `worker-crashed`, `regenerate-data` para duplicados o datos faltantes, `open-bug` para aserciones de producto y `manual-review` cuando la confianza es baja. Cada recomendación trae `maxRetries`, `backoffMs`, `executor` (`runner`/`data-factory`/`human`) y un `rationale` explicable.
+
+Con `AUTOQA_AUTO_RETRY=1` en el entorno del Explorer, el runner ejecuta un segundo intento cuando la estrategia es `retry-with-longer-timeout`, `retry-with-backoff`, `retry-once-fresh-worker` o `dismiss-dialogs-and-retry`. El runner traduce la estrategia a variables que el spec y el config ya saben leer: `AUTOQA_EXTRA_TIMEOUT_MS` amplía el timeout global y `AUTOQA_DISMISS_DIALOGS=1` registra un `page.on('dialog', d => d.dismiss())` en el `beforeEach`. El historial de intentos queda en `diagnosis.repair.attempts` (categoría, confianza, estrategia y error de cada intento). Sin el flag, la recomendación sigue publicándose pero no se ejecuta. Para probarlo sin base de datos: `npm.cmd run test:repair-registry`.
+
+### PR impact para CI
+
+`POST /api/projects/:id/report/pr-impact` acepta un body con módulos explícitos y/o el diff del PR, y responde con los escenarios activos que deberían correrse como gate. Un escenario entra en la lista si (a) su `caseCode` coincide con un módulo del input (`module-match`) o (b) su último snapshot semántico marcó pasos afectados por un cambio de UI (`semantic-diff`). Soporta hasta 200 módulos, 200 paths y 200 patrones por llamada; los valores se recortan y normalizan en servidor. Ejemplo de uso desde un workflow:
+
+```powershell
+$body = @{
+  modules = @('ACC')
+  changedPaths = @('src/modules/acc/service.ts', 'docs/readme.md')
+  modulePathPatterns = @(@{ code = 'ACC'; prefix = 'src/modules/acc' })
+} | ConvertTo-Json -Depth 5
+Invoke-RestMethod -Uri "http://127.0.0.1:3001/api/projects/$id/report/pr-impact" -Method Post `
+  -ContentType 'application/json' -Body $body
+```
+
+El CI toma el `scenarios[].scenarioId` y lo encola vía `POST /scenarios/:id/runs`. Para probar el agregador sin base: `npm.cmd run test:pr-impact`.
+
+### Fábrica de datos de prueba
+
+Cada proyecto puede declarar `DataFixture` que describen cómo regenerar datos antes de un escenario: una secuencia de llamadas HTTP (`GET`/`POST`/`PUT`/`DELETE`/`PATCH`) bajo el `baseUrl` del entorno autorizado. Endpoints:
+
+- `GET /api/projects/:id/data-fixtures` — lista los fixtures.
+- `POST /api/projects/:id/data-fixtures` — crea uno (`{ name, scenarioId?, environmentId?, steps: [{ method, path, body?, headers?, expectStatus? }] }`).
+- `PUT /api/projects/:id/data-fixtures/:fixtureId` — reemplaza pasos.
+- `DELETE /api/projects/:id/data-fixtures/:fixtureId` — borra.
+- `POST /api/projects/:id/data-fixtures/:fixtureId/provision` — ejecuta los pasos ahora.
+
+El provisioner rechaza paths fuera del allowlist del entorno (reutiliza `validateExplorationUrlSync` del url-guard), impone timeout de 15s, cap de 64 KiB de body y aborta al primer status no esperado. Solo acepta entornos con `authorizationConfirmed=true` y `readOnly=false`. Con `AUTOQA_AUTO_RETRY=1`, cuando el diagnóstico recomienda `regenerate-data`, el runner busca un DataFixture del par `(scenarioId, environmentId)` y lo provisiona antes del reintento; si no hay fixture asociado, degrada a manual-review en caliente. Para administrarlos sin tocar la API, usa **Fábrica de datos de prueba** (link desde Datos del proyecto o `/projects/:id/data-fixtures`): lista, edita el JSON de pasos y dispara **Provisionar** con el resultado paso a paso en pantalla. La migración `20261201080000_data_fixture` crea la tabla. Para probar el provisioner sin red: `npm.cmd run test:data-fixtures`.
+
+### Observabilidad del propio AutoQA
+
+`GET /api/projects/:id/report/autoqa-metrics` agrega sobre los últimos 500 `TestResult` y la tabla `ScenarioFlakiness` del proyecto para contestar: cuántos fallos se diagnosticaron y en qué categorías caen, cuál es la confianza media del clasificador, cuántos runs necesitaron un reintento y cuántos terminaron en PASSED tras ese reintento, qué estrategias se recomendaron, y cuántos escenarios están ACTIVE/QUARANTINED/RECOVERING. La sección "Observabilidad del loop" en **Reportes** lo muestra en tres tiles (Diagnósticos, Reintentos, Flakiness). Útil para que el senior valide que el loop aporta valor antes de confiar más decisiones al sistema. Para probar el agregador sin BD: `npm.cmd run test:autoqa-metrics`.
+
+### Release gate por umbrales
+
+Cada proyecto puede fijar un conjunto de umbrales en `ProjectReleaseGate`: IPA mínimo, ICSP mínimo, máximo de escenarios en cuarentena, tasa de fallo recente máxima y hallazgos critical de axe máximos. Endpoints:
+
+- `GET /api/projects/:id/report/release-gate/thresholds` — lee los umbrales (valores `null` = no evaluar).
+- `POST /api/projects/:id/report/release-gate/thresholds` — upsert; cada campo acepta número o `null` para desactivarlo.
+- `GET /api/projects/:id/report/release-gate` — evalúa y devuelve `{pass, checks, signals, thresholds}` listo para que un CI corte el merge con `exit 1` si `pass === false`.
+
+Un umbral sin datos reales (ICSP sin runs, p. ej.) queda `inconclusive` y NO rompe el gate; solo `fail` lo hace. El panel "Release gate" en **Reportes** muestra el veredicto con un badge PASA/FALLA, la tabla de checks y un botón **Editar umbrales** que abre un formulario inline para fijarlos sin tocar la API. Dejar un campo vacío equivale a desactivar ese umbral. La migración `20261201090000_project_release_gate` crea la tabla. Para probar el evaluador sin BD: `npm.cmd run test:release-gate`.
+
+### Exportar a CSV
+
+Los paneles "Autoreparación por escenario" y "Dónde meter esfuerzo humano" ofrecen un link **Descargar CSV** que llama `GET /api/projects/:id/report/autorepair.csv` y `/risk.csv`. Los archivos salen en UTF-8 con BOM para que Excel detecte los acentos, y escapan comillas y comas según RFC 4180. Pensado para pasar a stakeholders sin acceso al sistema. Para probar el serializador sin BD: `npm.cmd run test:report-csv`.
+
+### Ranking de riesgo por módulo
+
+En **Reportes**, encima del panel de autoreparación, aparece "Dónde meter esfuerzo humano": un ranking de módulos (prefijo del `caseCode`, p. ej. `TC-ACC-001` → `ACC`) ordenado por score de riesgo. El score combina tasa de fallos propios en la ventana de 50 resultados recientes (40%, excluyendo environment/infra), ratio de cuarentena (30%), requisitos sin escenarios activos (20%) y escenarios en recuperación (10%). Cada fila muestra la causa dominante entre `product`, `test` y `data` para sugerir qué tipo de intervención prioriza. Lo sirve `GET /api/projects/:id/report/risk` y se prueba sin BD con `npm.cmd run test:risk-overview`. La idea es llevar el senior desde "hay 400 resultados, ¿dónde miro?" a "atiende ACC y CKT esta semana".
+
+### Panel de autoreparación en Reportes
+
+La pestaña **Reportes** incluye un panel "Autoreparación por escenario" que lee `GET /api/projects/:id/report/autorepair` y combina tres fuentes: último `TestResult.diagnosis`, `ScenarioFlakiness` y el snapshot semántico más reciente. Pinta por escenario la cuarentena (ACTIVE/QUARANTINED/RECOVERING), la categoría y confianza del último fallo, la estrategia de reparación recomendada con su rationale, el número de intentos ya realizados, y los pasos marcados como afectados por un cambio de UI. El resumen superior agrega totales por categoría, por estado de flakiness y los escenarios con pasos afectados. En **Escenarios**, la tarjeta de cada caso muestra el badge de cuarentena junto al título cuando el estado no es `ACTIVE`. El modal de evidencia de una ejecución fallida añade una sección "Diagnóstico automático" con categoría, confianza, lista de señales detectadas (con su `code`, categoría, peso y extracto del error) y la reparación recomendada con el número de intentos. Para probar el agregador sin base de datos: `npm.cmd run test:autorepair-overview`.
+
+### Comparación visual con baseline por escenario y entorno
+
+Cada run captura un screenshot a página completa en `autoqa-visual.png`. El runner calcula su hash SHA-256 y lo compara con `ScenarioVisualBaseline` del par `(scenarioId, environmentId)`. Si no hay baseline previo, se crea con el hash actual y se reporta `first-baseline`. Si coincide, `unchanged`. Si difiere, `changed` **sin actualizar el baseline**: la aprobación es manual para no enmascarar regresiones. El resultado queda en `evidence.visual` y el modal de evidencia lo muestra con un badge y los hash abreviados. Cuando el estado es `changed`, el modal muestra el baseline y la captura del run lado a lado (consulta `GET /api/projects/:id/scenarios/:scenarioId/visual-baseline/image?environmentId=…` para el baseline y el endpoint existente de screenshots para el run) y ofrece un botón **Aprobar baseline** que llama `POST /api/projects/:id/runs/:runId/results/:resultId/approve-visual-baseline`: el servidor verifica que el baseline no haya cambiado desde la lectura (409 con `VISUAL_BASELINE_STALE` si lo hizo) y reemplaza el hash y la imagen aprobada. Para probar el helper sin base de datos: `npm.cmd run test:visual-baseline`. Las migraciones `20261201040000_scenario_visual_baseline` y `20261201050000_scenario_visual_baseline_image` crean la tabla y el campo `imageKey`.
+
+### Deuda técnica de accesibilidad
+
+`GET /api/projects/:id/report/accessibility` agrega todas las violaciones axe-core de los últimos 200 `TestResult` del proyecto y las agrupa por `violation.id`. Cada fila trae el peor impacto observado (`critical > serious > moderate > minor`), el total de ocurrencias y nodos, y hasta 10 escenarios donde apareció. La sección "Deuda técnica de accesibilidad" en **Reportes** muestra las primeras 15 reglas ordenadas por impacto y frecuencia, con el resumen de cuántos escenarios están afectados. Cada fila ofrece un botón **Ignorar** que llama `POST /report/accessibility/ignore { ruleId, reason? }`: la regla desaparece del ranking hasta que el QA la restaure desde la lista "Reglas ignoradas" (que dispara `DELETE /report/accessibility/ignore/:ruleId`). Para probar el agregador sin base: `npm.cmd run test:accessibility-overview`. La migración `20261201060000_project_axe_ignore` crea la tabla. Si el worker no tiene `@axe-core/playwright` instalado, el panel se mantiene vacío sin romper el reporte.
+
+### Auditoría axe-core por run
+
+Cada spec con arnés añade un `test.afterEach` que intenta cargar `@axe-core/playwright` dinámicamente. Si está instalado, ejecuta `new AxeBuilder({ page }).analyze()` y escribe `autoqa-axe.json` en el workdir con la URL auditada y las violaciones (`id`, `impact`, `help`, nodos y `failureSummary`), hasta 200 reglas y 20 nodos por regla. El runner recoge el archivo y lo guarda en `TestResult.evidence.axe`. En Reportes, el modal de evidencia lista las primeras diez violaciones con su impacto (`minor`/`moderate`/`serious`/`critical`), ejemplos de nodos y un enlace a la documentación. Si el paquete no está instalado o la página no se puede auditar, el hook se salta sin tumbar el test. Para activar la auditoría basta instalar la dependencia declarada en `package.json`: `npm.cmd install @axe-core/playwright` en el worker que ejecuta Playwright.
+
+### Marca "Requiere revisión UI"
+
+Cuando el diff semántico señala pasos afectados comparando con un snapshot previo, el runner marca el escenario con `uiReviewRequiredAt` + `uiReviewSteps`. La tarjeta del escenario muestra un badge **Requiere revisión UI** con los pasos en el tooltip, y el panel de autoreparación añade un botón **Marcar revisado** que llama `POST /api/projects/:id/scenarios/:scenarioId/acknowledge-ui-review`. Esto limpia la marca; la próxima vez que el diff detecte cambios se vuelve a encender. La migración `20261201070000_scenario_ui_review` agrega las columnas (default `[]` + nullable).
+
+### Diff semántico de UI
+
+Para detectar que un escenario quedó desactualizado por cambios en la interfaz, AutoQA guarda snapshots del árbol de accesibilidad (roles ARIA, accessible names y niveles) por `(scenarioId, environmentId)` en la tabla `ScenarioSemanticSnapshot`. Cada spec Playwright con arnés termina con un `test.afterEach` que llama `page.accessibility.snapshot({ interestingOnly: false })` y escribe `autoqa-semantic.json` en el workdir; el runner lo recoge y persiste. Al llegar un snapshot nuevo se compara con el último del mismo par y se guardan `added`, `removed`, `renamed`, un `score` 0..1 y los `affectedSteps` del escenario cuyos `action`/`data` referencian un name que desapareció o cambió. La captura es mejor-esfuerzo: si la página se cerró antes del `afterEach`, el run no se ve afectado. El motor puro se prueba con `npm.cmd run test:semantic-diff`. La migración `20261201020000_scenario_semantic_snapshot` crea la tabla. Para correr las cuatro suites del loop de autoreparación de golpe: `npm.cmd run test:autorepair`.
 
 ### Generación incremental desde el análisis documental
 

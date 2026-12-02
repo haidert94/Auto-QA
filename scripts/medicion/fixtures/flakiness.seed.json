@@ -1,0 +1,88 @@
+{
+  "meta": {
+    "descripcion": "SEED de ejemplo (NO concluyente). Reemplázalo con historiales reales de >=30 escenarios etiquetados flaky/estable.",
+    "esquema": "cases[].samples = [{status, diagnosisCategory}] viejo→nuevo; expectedFlaky = juicio humano"
+  },
+  "cases": [
+    {
+      "note": "alterna pasa/falla todo el tiempo → flaky claro",
+      "previousState": "ACTIVE",
+      "expectedFlaky": true,
+      "samples": [
+        { "status": "PASSED", "diagnosisCategory": null },
+        { "status": "FAILED", "diagnosisCategory": "test" },
+        { "status": "PASSED", "diagnosisCategory": null },
+        { "status": "FAILED", "diagnosisCategory": "test" },
+        { "status": "PASSED", "diagnosisCategory": null },
+        { "status": "FAILED", "diagnosisCategory": "test" },
+        { "status": "PASSED", "diagnosisCategory": null },
+        { "status": "FAILED", "diagnosisCategory": "test" }
+      ]
+    },
+    {
+      "note": "siempre verde → estable",
+      "previousState": "ACTIVE",
+      "expectedFlaky": false,
+      "samples": [
+        { "status": "PASSED", "diagnosisCategory": null },
+        { "status": "PASSED", "diagnosisCategory": null },
+        { "status": "PASSED", "diagnosisCategory": null },
+        { "status": "PASSED", "diagnosisCategory": null },
+        { "status": "PASSED", "diagnosisCategory": null },
+        { "status": "PASSED", "diagnosisCategory": null }
+      ]
+    },
+    {
+      "note": "falla SIEMPRE por el mismo bug → no es flaky, es una regresión consistente",
+      "previousState": "ACTIVE",
+      "expectedFlaky": false,
+      "samples": [
+        { "status": "FAILED", "diagnosisCategory": "product" },
+        { "status": "FAILED", "diagnosisCategory": "product" },
+        { "status": "FAILED", "diagnosisCategory": "product" },
+        { "status": "FAILED", "diagnosisCategory": "product" },
+        { "status": "FAILED", "diagnosisCategory": "product" }
+      ]
+    },
+    {
+      "note": "los fallos son del entorno (5xx/DNS) → deben excluirse, no es ruido del caso",
+      "previousState": "ACTIVE",
+      "expectedFlaky": false,
+      "samples": [
+        { "status": "PASSED", "diagnosisCategory": null },
+        { "status": "FAILED", "diagnosisCategory": "environment" },
+        { "status": "PASSED", "diagnosisCategory": null },
+        { "status": "FAILED", "diagnosisCategory": "infra" },
+        { "status": "PASSED", "diagnosisCategory": null },
+        { "status": "PASSED", "diagnosisCategory": null }
+      ]
+    },
+    {
+      "note": "inestabilidad intermitente moderada → flaky",
+      "previousState": "ACTIVE",
+      "expectedFlaky": true,
+      "samples": [
+        { "status": "PASSED", "diagnosisCategory": null },
+        { "status": "PASSED", "diagnosisCategory": null },
+        { "status": "FAILED", "diagnosisCategory": "test" },
+        { "status": "PASSED", "diagnosisCategory": null },
+        { "status": "FAILED", "diagnosisCategory": "test" },
+        { "status": "PASSED", "diagnosisCategory": null },
+        { "status": "PASSED", "diagnosisCategory": null },
+        { "status": "FAILED", "diagnosisCategory": "test" }
+      ]
+    },
+    {
+      "note": "ya estaba en cuarentena y aún no acumula los 3 verdes para recuperar → sigue bloqueante",
+      "previousState": "QUARANTINED",
+      "expectedFlaky": true,
+      "samples": [
+        { "status": "FAILED", "diagnosisCategory": "test" },
+        { "status": "FAILED", "diagnosisCategory": "test" },
+        { "status": "FAILED", "diagnosisCategory": "test" },
+        { "status": "PASSED", "diagnosisCategory": null },
+        { "status": "PASSED", "diagnosisCategory": null }
+      ]
+    }
+  ]
+}

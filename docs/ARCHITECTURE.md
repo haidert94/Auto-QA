@@ -14,10 +14,15 @@ Web Next.js -> API NestJS -> PostgreSQL/Prisma. La API encola trabajos como fila
 - `roles`: roles y permisos; referencias a secretos, nunca secretos en texto plano.
 - `exploration`: inventario por rol y cambios de UI.
 - `scenarios`: casos estructurados y generación de código.
-- `runs`: colas, workers, resultados y evidencias.
+- `runs`: colas, workers, resultados y evidencias. Incluye el loop de autoreparación: `failure-diagnosis`, `flakiness-tracker`, `repair-registry`, `semantic-snapshot-store` y `visual-baseline-store`.
+- `data-fixtures`: provisioner declarativo que regenera datos del SUT bajo el url-guard del entorno.
 - `quality`: IPA, ICSP, métricas y recomendaciones.
+- `reports`: agregadores de riesgo por módulo, PR impact, accesibilidad, release gate y observabilidad del propio loop.
 - `ai-router`: caché, presupuestos, validación y escalado a modelos.
 - `billing`: suscripciones y capacidad contratada (fase futura).
+
+## Loop de autoreparación
+Cada `TestResult` puede guardar `diagnosis` (JSON) con `category`, `confidence`, `signals`, `suggestedAction` y un sub-objeto `repair` con la estrategia recomendada e historial de `attempts`. En paralelo, cada escenario mantiene `ScenarioFlakiness` (estado + score, ventana de 20) y `ScenarioSemanticSnapshot` (árbol de accesibilidad por par con `affectedSteps`). `ScenarioVisualBaseline` conserva hash+imagen para regression visual. Con `AUTOQA_AUTO_RETRY=1` el runner aplica `retry-with-longer-timeout`, `retry-with-backoff`, `retry-once-fresh-worker`, `dismiss-dialogs-and-retry` o `regenerate-data` (que delega en `DataFixture`). `TestRun.autoRepair` transporta el flag per-run para que el botón "Reintentar con estrategia" lo habilite sin encender el worker globalmente.
 
 ## Seguridad de navegación (bloqueante antes de exploración)
 Validar URL y autorización; aplicar allowlist de hosts/rutas; resolver DNS y bloquear destinos privados, loopback, link-local y metadata; volver a comprobar en cada redirección y conexión; aislar red del worker, aplicar egress policy, rate limits y límites de tamaño/tiempo; restringir métodos/acciones destructivas; registrar auditoría. Nunca ejecutar código generado por IA sin validación y sandbox.
