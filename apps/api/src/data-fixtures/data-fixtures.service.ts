@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { projectScope, type Workspace } from '../commerce/workspace.guard';
 import { PrismaService } from '../prisma.service';
 import { provisionFixture, readFixtureSteps, type ProvisionResult } from './provisioner';
+import { importOpenApi, type OpenApiImportResult } from './openapi-import';
 
 @Injectable()
 export class DataFixturesService {
@@ -65,6 +66,18 @@ export class DataFixturesService {
     const result = await this.prisma.dataFixture.deleteMany({ where: { id: fixtureId, projectId } });
     if (result.count === 0) throw new NotFoundException('Fixture no encontrado.');
     return { deleted: true };
+  }
+
+  async importOpenApi(projectId: string, workspace: Workspace, body: unknown): Promise<OpenApiImportResult> {
+    await this.ensureProject(projectId, workspace);
+    if (!body || typeof body !== 'object') throw new BadRequestException('Documento OpenAPI inválido.');
+    const raw = body as Record<string, unknown>;
+    // El documento llega bajo `document` (objeto ya parseado) para separarlo de
+    // otros campos de control que pueda añadir el cliente.
+    const doc = 'document' in raw ? raw.document : raw;
+    const serialized = JSON.stringify(doc ?? null);
+    if (serialized.length > 2_000_000) throw new BadRequestException('El documento OpenAPI es demasiado grande (máx. ~2 MB).');
+    return importOpenApi(doc);
   }
 
   async provision(projectId: string, fixtureId: string, workspace: Workspace): Promise<ProvisionResult> {

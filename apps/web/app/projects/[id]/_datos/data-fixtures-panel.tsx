@@ -68,9 +68,39 @@ export function DataFixturesPanel({ projectId, initialFixtures, context }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [runResult, setRunResult] = useState<{ fixtureId: string; ok: boolean; message: string } | null>(null);
+  const [importText, setImportText] = useState<string | null>(null);
+  const [importMsg, setImportMsg] = useState('');
 
   function openNew() { setError(''); setDraft(emptyDraft(context)); }
   function openEdit(fixture: DataFixture) { setError(''); setDraft(toDraft(fixture, context)); }
+
+  async function importOpenApi() {
+    if (!draft || importText === null) return;
+    setBusy(true); setImportMsg('');
+    let document: unknown;
+    try { document = JSON.parse(importText); }
+    catch { setImportMsg('El documento no es JSON válido.'); setBusy(false); return; }
+    try {
+      const response = await fetch(`/api/projects/${projectId}/data-fixtures/import-openapi`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ document }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) { setImportMsg(typeof payload?.message === 'string' ? payload.message : 'No se pudo importar.'); return; }
+      const steps = Array.isArray(payload?.steps) ? payload.steps : [];
+      if (steps.length === 0) { setImportMsg((payload?.warnings ?? []).join(' ') || 'No se encontraron operaciones.'); return; }
+      setDraft({ ...draft, mode: 'visual', steps: toEditable(steps) });
+      setImportText(null);
+      setImportMsg('');
+      const warn = (payload?.warnings ?? []).length ? ` (${payload.warnings.length} aviso/s)` : '';
+      setError('');
+      setRunResult(null);
+      setImportMsg(`Importadas ${steps.length} operación(es)${warn}. Revisa y guarda.`);
+    } catch {
+      setImportMsg('No se pudo confirmar la importación.');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function save() {
     if (!draft) return;
@@ -199,13 +229,28 @@ export function DataFixturesPanel({ projectId, initialFixtures, context }: {
       <div style={{ marginTop: 8 }}>
         <div className="actions" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
           <span>Pasos</span>
-          <span className="scenario-flakiness-filter">
-            <button type="button" aria-pressed={draft.mode === 'visual'}
-              onClick={() => setDraft({ ...draft, mode: 'visual', steps: draft.mode === 'json' ? safeToEditable(draft.stepsJson, draft.steps) : draft.steps })}>Visual</button>
-            <button type="button" aria-pressed={draft.mode === 'json'}
-              onClick={() => setDraft({ ...draft, mode: 'json', stepsJson: safeToJson(draft.steps, draft.stepsJson) })}>JSON</button>
+          <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <button type="button" className="secondary" disabled={busy}
+              onClick={() => { setImportText(importText === null ? '' : null); setImportMsg(''); }}>
+              {importText === null ? 'Importar OpenAPI' : 'Cerrar import'}
+            </button>
+            <span className="scenario-flakiness-filter">
+              <button type="button" aria-pressed={draft.mode === 'visual'}
+                onClick={() => setDraft({ ...draft, mode: 'visual', steps: draft.mode === 'json' ? safeToEditable(draft.stepsJson, draft.steps) : draft.steps })}>Visual</button>
+              <button type="button" aria-pressed={draft.mode === 'json'}
+                onClick={() => setDraft({ ...draft, mode: 'json', stepsJson: safeToJson(draft.steps, draft.stepsJson) })}>JSON</button>
+            </span>
           </span>
         </div>
+        {importText !== null && <div className="fixture-sub" style={{ marginBottom: 8 }}>
+          <p className="muted"><small>Pega un documento OpenAPI 3.x en JSON. Se generará un paso por operación con su esquema de respuesta 2xx. Revisa y guarda.</small></p>
+          <textarea rows={6} spellCheck={false} value={importText} onChange={e => setImportText(e.target.value)}
+            style={{ width: '100%', fontFamily: 'var(--mono)', fontSize: 12 }} placeholder='{"openapi":"3.0.0","paths":{...}}' />
+          <div className="actions" style={{ marginTop: 6 }}>
+            <button type="button" disabled={busy || !importText.trim()} onClick={() => void importOpenApi()}>Importar</button>
+          </div>
+          {importMsg && <p role="status" style={{ marginTop: 4 }}>{importMsg}</p>}
+        </div>}
         {draft.mode === 'visual'
           ? <StepsEditor value={draft.steps} onChange={steps => setDraft({ ...draft, steps })} />
           : <>

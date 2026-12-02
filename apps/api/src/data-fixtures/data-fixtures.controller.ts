@@ -43,6 +43,16 @@ export class DataFixturesController {
     return this.service.delete(projectId, fixtureId, workspace);
   }
 
+  @Post('import-openapi')
+  @RequiresRole('EDITOR')
+  importOpenApi(
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @CurrentWorkspace() workspace: Workspace,
+    @Body() body: unknown,
+  ) {
+    return this.service.importOpenApi(projectId, workspace, body);
+  }
+
   @Post(':fixtureId/provision')
   @RequiresRole('EDITOR')
   @RequiresPlanCapability('BROWSER_TESTS')

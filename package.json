@@ -34,7 +34,7 @@
     "test:pr-impact": "npm --workspace apps/api run build && node --test apps/api/test/pr-impact.test.cjs",
     "test:accessibility-overview": "npm --workspace apps/api run build && node --test apps/api/test/accessibility-overview.test.cjs",
     "test:report-csv": "npm --workspace apps/api run build && node --test apps/api/test/report-csv.test.cjs",
-    "test:data-fixtures": "npm --workspace apps/api run build && node --test apps/api/test/data-fixture-provisioner.test.cjs apps/api/test/response-schema.test.cjs",
+    "test:data-fixtures": "npm --workspace apps/api run build && node --test apps/api/test/data-fixture-provisioner.test.cjs apps/api/test/response-schema.test.cjs apps/api/test/openapi-import.test.cjs",
     "test:release-gate": "npm --workspace apps/api run build && node --test apps/api/test/release-gate.test.cjs",
     "test:autoqa-metrics": "npm --workspace apps/api run build && node --test apps/api/test/autoqa-metrics.test.cjs",
     "test:autorepair": "npm --workspace apps/api run build && node --test apps/api/test/failure-diagnosis.test.cjs apps/api/test/flakiness-tracker.test.cjs apps/api/test/repair-registry.test.cjs apps/api/test/semantic-diff.test.cjs",
