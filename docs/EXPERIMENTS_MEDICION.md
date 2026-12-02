@@ -128,6 +128,46 @@ Los `fixtures/*.seed.json` son **ejemplos pequeños (6–8 casos)** solo para va
 
 Mientras Exp 1 (L3) no tenga datos reales y queden los bugs que dejan corridas en falso verde, la afirmación "reemplaza a un automatizador" **no es defendible con evidencia**. Estos experimentos son el camino para que deje de ser opinión.
 
+## Cobertura estimada por perfil (hipótesis, NO medición)
+
+> **Advertencia:** los porcentajes de abajo son **juicio de ingeniería, no datos**. No hay ninguna corrida sobre datos reales; dar un número con cara de medición sería la falsa precisión que `AGENTS.md` prohíbe. Se incluyen como mapa para priorizar, no como afirmación de producto. Distinguen **capacidad que el producto ya trae** (lo que *intenta* hacer) de **reemplazo probado** (con evidencia), que hoy es **0 % en los tres** por falta de medición.
+
+### Junior — ~30–40 % de capacidad (0 % probado)
+
+| Tarea | Peso | Cobertura hoy | Razón |
+|---|---|---|---|
+| Ejecutar tests y subir evidencia | 20 % | ~90 % | Core del Explorer: corre Playwright, traza, screenshots, video |
+| Escribir tests desde flujos | 35 % | ~25 % | Genera un borrador ejecutable (L0/L1), pero la correctitud (L3) **no está medida** |
+| Mantener tests ante cambios | 20 % | ~25 % | Baselines visual/semántico y frame-repair, pero auto-reparación apagada |
+| Triaje básico de fallos | 15 % | ~40 % | Diagnóstico determinista, conservador y sin medir |
+| Setup de datos | 10 % | ~40 % | data-fixtures existe, provisión parcial |
+
+Ponderado ≈ **35 %** de capacidad. Pero el núcleo —escribir tests que **atrapen bugs** (L3)— está sin verificar, así que el número **defendible con evidencia es ~0** hasta correr Exp 1 L3.
+
+**Qué falta para el junior:** cerrar Exp 1 L3 sobre una app objetivo real (≥30 flujos con bugs sembrados); cobertura de interacciones reales (auth multi-paso, estado entre pantallas, uploads, iframes, datos dinámicos) sin edición humana; auto-mantenimiento que no enmascare regresiones.
+
+### Semi-senior — ~15 % de capacidad
+
+| Tarea | Peso | Cobertura | Razón |
+|---|---|---|---|
+| Diseñar la suite (qué cubrir, parametrizar) | 30 % | ~5 % | Genera de lo que ve; no decide el plan de pruebas |
+| Aislar flaky / cuarentena | 20 % | ~30 % | Motor existe; FPR real sin medir |
+| Triaje profundo (product/test/env/data) | 20 % | ~30 % | Recall de `product` sin medir; el bug-como-timeout se escapa |
+| CI, matrices cross-browser, gates | 20 % | ~10 % | Hay browsers/providers, pero no orquesta la suite solo |
+| Revisar tests de juniors | 10 % | ~0 % | No lo hace |
+
+Ponderado ≈ **15 %**.
+
+**Qué falta para el semi-senior:** medir diagnóstico/flakiness/reparación sobre ≥30 casos reales (Exp 2a/2b/3); garantizar que la reparación no enmascare **antes** de encender `AUTOQA_AUTO_RETRY`; propiedad del pipeline en CI.
+
+### Senior — ~5 % (y ~0 % de lo que define el rol)
+
+Fuera de alcance, y correcto que así sea. Estrategia de qué probar por riesgo, arquitectura del framework, bugs no obvios, exploratorio, saber cuándo NO automatizar, **revisar críticamente el output de la IA** (hoy ese revisor es el humano que etiqueta los datasets de medición) y rendir cuentas. Nada de eso lo hace una herramienta.
+
+### Línea de fondo
+
+El cuello de botella no es "falta un X %", es que **no se ha medido ninguno**. Una sola corrida de Exp 1 (L3) reemplaza el "~35 % junior" por un número real y defendible. Ese experimento vale más que cualquiera de estas estimaciones.
+
 ## Estado
 
 - **Hechos:** harness implementado y probado (smoke test 7/7); los 3 runners deterministas corren offline sobre seeds; Exp 1 reproduce en vivo el hueco del linter de credenciales.

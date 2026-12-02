@@ -13,6 +13,25 @@ Mostrar: requisitos conocidos y verificables; cubiertos/no cubiertos; escenarios
 ## Trazabilidad
 Cada aserción debe enlazar a un requisito/criterio validado o marcarse explícitamente como chequeo exploratorio. Versionar las evaluaciones y sus fuentes.
 
+## Motores deterministas de diagnóstico y estabilidad
+Estos subsistemas alimentan el ICSP (estabilidad/reproducibilidad y calidad de aserciones) y el Reporte (severidad/confianza de hallazgos, diferenciar defecto de fallo de test). Son **reglas deterministas, versionadas y revisables, no IA**. Están implementados pero **NO validados sobre datos reales**: solo contra semillas diminutas de ground truth (`scripts/medicion/fixtures`). No afirmar eficacia probada; cualquier umbral de esta sección es **propuesta a validar**, no logro alcanzado.
+
+### Clasificación de fallos
+Cada `TestResult` fallido recibe una categoría —`product`, `test`, `environment`, `data`, `infra`, `unknown`— con confianza 0..1 y las señales que la respaldan. Motor versionado `autoqa-diagnosis@1`. Esto materializa la distinción que el Reporte exige entre **defecto confirmado, sospecha, fallo de test y falta de especificación**: solo `product` (con confianza suficiente) debe contar como señal de defecto del producto; `test`/`data` apuntan a la suite o a los insumos, y `environment`/`infra` a ruido externo. Decisión de diseño intencional: un **5xx se clasifica como `environment`**, no como `product` (respaldado por los seeds de ground truth), para no inflar el conteo de defectos con caídas del SUT. El `engine` se persiste para poder re-diagnosticar runs antiguos sin confundir reglas nuevas con viejas.
+
+### Flakiness y cuarentena
+El tracker (`autoqa-flakiness@1`) mantiene por escenario un estado `ACTIVE`/`QUARANTINED`/`RECOVERING` y un score de inestabilidad calculado por los *flips* en la ventana reciente (ordenada por `createdAt`). Los fallos `environment`/`infra` se **excluyen** del cálculo por ser ruido externo: el score refleja inestabilidad propia del caso, no caídas del SUT o del worker. Un escenario en cuarentena señala baja reproducibilidad y **degrada el eje de estabilidad del ICSP**; su aprobado o fallido debe reportarse como no confiable hasta recuperarse, no promediarse sin anotación.
+
+### Reparación recomendada
+El registry (`autoqa-repair@1`) mapea el diagnóstico a una estrategia sugerida (reintento, worker fresco, regeneración de datos, revisión manual). **Hoy solo recomienda: `automatable=false`, la auto-reparación está apagada** y el runner ejecuta un único intento. La recomendación se publica junto al resultado para revisión humana; no debe presentarse como corrección aplicada ni descontarse del conteo de fallos.
+
+### Release gate
+Evaluador determinista que consulta un CI consume IPA, ICSP, tasa de fallo, escenarios en cuarentena y hallazgos `critical` de axe contra umbrales por proyecto. Separa **umbral no definido** (check saltado) de **métrica no evaluable** (p. ej. ICSP sin ejecuciones: queda `inconclusive` y no rompe el gate por defecto), en línea con el criterio de marcar NO EVALUABLE antes que inventar denominadores. Los umbrales son **propuestas de aceptación a validar**, no mínimos ya justificados.
+
+### Accesibilidad y baselines
+- **Accesibilidad**: integración de axe-core (`@axe-core/playwright`) con reglas ignorables por proyecto; los hallazgos `critical` entran como insumo del release gate y como hallazgos con severidad en el Reporte.
+- **Baselines** visual y semántico por `(scenario, environment)`. El baseline **visual requiere aprobación manual**: una diferencia contra un baseline no aprobado es sospecha, no defecto confirmado, y así debe reportarse.
+
 ## Cálculo del IPA local
 
 | Criterio | Puntos |

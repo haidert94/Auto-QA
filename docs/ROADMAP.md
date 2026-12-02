@@ -19,7 +19,7 @@ Código revisable; migración reproducible; pruebas automatizadas relevantes; co
 Capas construidas sobre el runner Playwright:
 1. **Diagnóstico determinista** de fallos en categorías `product | test | environment | data | infra | unknown` con confianza y señales (ver `apps/api/src/runs/failure-diagnosis.ts`).
 2. **Flakiness tracker** con estados ACTIVE / QUARANTINED / RECOVERING y bloqueo opt-in en suites.
-3. **Repair registry** con estrategias por categoría; el runner ejecuta en caliente `retry-with-longer-timeout`, `retry-with-backoff`, `retry-once-fresh-worker`, `dismiss-dialogs-and-retry` y `regenerate-data` cuando `AUTOQA_AUTO_RETRY=1`.
+3. **Repair registry** con estrategias por categoría (`retry-with-longer-timeout`, `retry-with-backoff`, `retry-once-fresh-worker`, `dismiss-dialogs-and-retry`, `regenerate-data`). Hoy opera en modo **recomendación**: marca `automatable=false` y la auto-reparación queda **apagada** aunque se fije `AUTOQA_AUTO_RETRY`. No se habilitará la ejecución en caliente hasta medir el enmascaramiento (ver "Estado honesto").
 4. **Diff semántico de UI** (árbol de accesibilidad) por (scenario, environment) con marca `uiReviewRequiredAt` y botón de reconocimiento.
 5. **Visual regression** con baseline por par (hash SHA-256 + imagen en storage) y aprobación manual con comparación lado a lado.
 6. **Auditoría axe-core** opcional (`@axe-core/playwright`) con panel de deuda técnica y reglas ignorables.
@@ -27,3 +27,23 @@ Capas construidas sobre el runner Playwright:
 8. **Riesgo por módulo** y **PR impact** por `caseCode` y `affectedSteps` para que el CI corra solo los escenarios impactados.
 9. **Release gate** por umbrales (IPA, ICSP, cuarentena, tasa de fallo, axe críticos) con endpoint JSON para el CI.
 10. **Observabilidad** del propio loop: diagnósticos por categoría, tasa de recovery por retry, estrategias dominantes, counts de flakiness.
+
+## Estado honesto: hecho / pendiente / bloqueado
+Separación de estados según `AGENTS.md` (no se declara éxito sin ejecución sobre datos reales).
+
+### Hecho (existe en código, rama `feat/calidad-reportes-datafixtures`)
+- Diagnóstico determinista de fallos; tracker de flakiness con estados ACTIVE / QUARANTINED / RECOVERING y cuarentena; repair registry en modo recomendación (`automatable=false`; auto-reparación apagada tras `AUTOQA_AUTO_RETRY`).
+- Snapshots semánticos de UI y baselines visuales con aprobación manual.
+- Panel de reportes: auto-reparación, riesgo, accesibilidad (axe), métricas, release gate, grafo de trabajo y export CSV.
+- `data-fixtures` con provisión segura (guard async anti-SSRF); invocado antes de `regenerate-data`.
+- UI web + route handlers de proxy.
+- Esquema y migraciones aplicadas a la BD de prueba (Neon): `TestResult.createdAt` e índices FK.
+- Harness de medición en `scripts/medicion/`: Exp 1 (generación/emisión), Exp 2 (diagnóstico/flakiness), Exp 3 (reparación).
+
+### Pendiente
+- Medir con **datos reales**: los motores solo se han corrido sobre seeds de 6-8 casos; nada está validado todavía.
+- Decisiones abiertas: granularidad de flakiness por entorno/navegador; si los reportes deben requerir capability de plan.
+
+### Bloqueado (requiere medición antes de avanzar)
+- **Bloqueo principal:** correr Exp 1 L3 (specs generados que atrapan bugs sembrados, sin edición humana) sobre una app objetivo con ≥30 flujos.
+- No encender `AUTOQA_AUTO_RETRY` hasta medir el enmascaramiento (que una reparación no ponga en verde un bug real).
