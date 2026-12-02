@@ -51,7 +51,7 @@ async function api(path, body, token) {
 async function account() {
   const email = 'qa-' + randomUUID() + '@example.com';
   emails.push(email);
-  const registration = await api('/commerce/register', { email, name: 'Cuenta QA', password, plan: 'starter', consentVersion: 'local-1' });
+  const registration = await api('/commerce/register', { email, name: 'Cuenta QA', password, plan: 'essentials', consentVersion: 'local-1' });
   assert.equal(registration.status, 201, JSON.stringify(registration.body));
   const user = await db.user.findUniqueOrThrow({ where: { email }, include: { membership: true } });
   const team = user.membership.organizationId;
@@ -66,7 +66,7 @@ async function account() {
 }
 
 async function approve(user) {
-  assert.equal((await api('/commerce/checkout', { plan: 'starter' }, user.token)).status, 200);
+  assert.equal((await api('/commerce/checkout', { plan: 'essentials' }, user.token)).status, 200);
   assert.equal((await api('/commerce/simulate', { outcome: 'approved' }, user.token)).status, 200);
 }
 
@@ -83,7 +83,7 @@ test('validates event signature and freshness', () => {
 });
 
 test('checks activation, isolation, quota, idempotence and password recovery', async () => {
-  assert.deepEqual((await api('/commerce/plans')).body.map(plan => plan.priceCop), [99000, 299000, 899000]);
+  assert.deepEqual((await api('/commerce/plans')).body.map(plan => plan.priceCop), [210000, 630000, 1900000, 0]);
   assert.equal((await api('/projects')).status, 401);
   const first = await account();
   assert.equal((await api('/projects', undefined, first.token)).status, 403);
@@ -114,13 +114,13 @@ test('checks activation, isolation, quota, idempotence and password recovery', a
 
 test('handles payment failure, trial and expiry', async () => {
   const user = await account();
-  assert.equal((await api('/commerce/checkout', { plan: 'starter' }, user.token)).status, 200);
+  assert.equal((await api('/commerce/checkout', { plan: 'essentials' }, user.token)).status, 200);
   assert.equal((await api('/commerce/simulate', { outcome: 'failed' }, user.token)).status, 200);
   assert.equal((await api('/commerce/me', undefined, user.token)).body.subscription.status, 'PAYMENT_FAILED');
   assert.equal((await api('/projects', undefined, user.token)).status, 403);
   process.env.AUTOQA_TRIAL_DAYS = '7';
   try {
-    assert.equal((await api('/commerce/checkout', { plan: 'starter' }, user.token)).status, 200);
+    assert.equal((await api('/commerce/checkout', { plan: 'essentials' }, user.token)).status, 200);
     assert.equal((await api('/commerce/me', undefined, user.token)).body.subscription.status, 'TRIALING');
     assert.equal((await api('/projects', undefined, user.token)).status, 200);
     await db.subscription.update({ where: { organizationId: user.team }, data: { periodEndsAt: new Date(0) } });
@@ -134,7 +134,7 @@ test('rotates delivered links, rejects expired links and preserves a valid link 
   const email = 'mail-verification-' + randomUUID() + '@example.com';
   emails.push(email);
   assert.equal((await api('/commerce/register', {
-    email, name: 'Cuenta de prueba', password, plan: 'starter', consentVersion: 'local-1',
+    email, name: 'Cuenta de prueba', password, plan: 'essentials', consentVersion: 'local-1',
   })).status, 201);
   const user = await db.user.findUniqueOrThrow({ where: { email }, include: { membership: true } });
   teams.push(user.membership.organizationId);
@@ -162,7 +162,7 @@ test('rotates delivered links, rejects expired links and preserves a valid link 
     const failedEmail = 'mail-unavailable-' + randomUUID() + '@example.com';
     emails.push(failedEmail);
     const failedRegistration = await api('/commerce/register', {
-      email: failedEmail, name: 'Registro ante fallo SMTP', password, plan: 'starter', consentVersion: 'local-1',
+      email: failedEmail, name: 'Registro ante fallo SMTP', password, plan: 'essentials', consentVersion: 'local-1',
     });
     assert.equal(failedRegistration.status, 503);
     assert.match(failedRegistration.body.message, /Reenviar verificación/);
