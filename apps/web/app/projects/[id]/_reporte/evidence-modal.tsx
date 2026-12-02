@@ -5,10 +5,55 @@ import { ChevronLeft, ChevronRight, Download, X } from 'lucide-react';
 import type { EvidenceManifest, ManualEvidence } from '../../../../../api/src/runs/evidence-types';
 import type { ExplainRunFailure } from './run-report-data';
 
-type Manifest = EvidenceManifest & { manual?: ManualEvidence | null };
+type DiagnosisPayload = {
+  engine?: string;
+  category?: 'product' | 'test' | 'environment' | 'data' | 'infra' | 'unknown';
+  confidence?: number;
+  suggestedAction?: string;
+  signals?: Array<{ code: string; category: string; weight: number; excerpt?: string | null }>;
+  repair?: {
+    strategy?: string;
+    executor?: string;
+    rationale?: string;
+    maxRetries?: number;
+    backoffMs?: number;
+    attempts?: Array<{ attempt: number; status?: string; category?: string; strategy?: string; errorMessage?: string | null }>;
+  } | null;
+};
 
-export function RunEvidenceModal({ projectId, runId, resultId, title, failureMessage, explainFailure, onClose }: {
-  projectId: string; runId: string; resultId: string; title: string; failureMessage?: string | null;
+const CATEGORY_LABEL: Record<string, string> = {
+  product: 'Producto', test: 'Caso de prueba', environment: 'Entorno',
+  data: 'Datos', infra: 'Infraestructura', unknown: 'Sin clasificar',
+};
+
+// Mantener en sincronía con apps/api/src/runs/repair-registry.ts (RUNNER_EXECUTABLE).
+const RUNNER_EXECUTABLE_STRATEGIES = new Set<string>([
+  'retry-with-longer-timeout',
+  'retry-with-backoff',
+  'retry-once-fresh-worker',
+  'dismiss-dialogs-and-retry',
+]);
+
+type VisualAudit = {
+  status: 'first-baseline' | 'unchanged' | 'changed';
+  hash: string;
+  previousHash?: string;
+  imageKey?: string;
+  capturedAt: string;
+};
+
+const VISUAL_LABEL: Record<VisualAudit['status'], string> = {
+  'first-baseline': 'Baseline inicial guardado',
+  unchanged: 'Sin cambios visuales',
+  changed: 'Cambios visuales detectados',
+};
+
+type Manifest = EvidenceManifest & { manual?: ManualEvidence | null; diagnosis?: DiagnosisPayload | null; visual?: VisualAudit | null };
+
+export function RunEvidenceModal({ projectId, runId, resultId, scenarioId, environmentId, title, failureMessage, explainFailure, onClose }: {
+  projectId: string; runId: string; resultId: string;
+  scenarioId?: string | null; environmentId?: string | null;
+  title: string; failureMessage?: string | null;
   explainFailure?: ExplainRunFailure; onClose: () => void;
 }) {
   const [manifest, setManifest] = useState<Manifest | null>(null);
@@ -23,6 +68,12 @@ export function RunEvidenceModal({ projectId, runId, resultId, title, failureMes
   const [applying, setApplying] = useState(false);
   const [applied, setApplied] = useState(false);
   const [applyError, setApplyError] = useState('');
+  const [retrying, setRetrying] = useState(false);
+  const [retried, setRetried] = useState(false);
+  const [retryError, setRetryError] = useState('');
+  const [approvingBaseline, setApprovingBaseline] = useState(false);
+  const [baselineApproved, setBaselineApproved] = useState(false);
+  const [baselineError, setBaselineError] = useState('');
   const content = useRef<HTMLDivElement>(null);
   const failureId = useId();
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -60,6 +111,42 @@ export function RunEvidenceModal({ projectId, runId, resultId, title, failureMes
     });
     return () => { active = false; };
   }, [failureMessage, explainFailure, runId, resultId, explanationRetry]);
+
+  async function approveBaseline() {
+    setApprovingBaseline(true);
+    setBaselineError('');
+    try {
+      const response = await fetch(path + '/approve-visual-baseline', { method: 'POST', signal: AbortSignal.timeout(12000) });
+      if (!response.ok) {
+        const detail = await response.json().catch(() => null);
+        setBaselineError(typeof detail?.message === 'string' ? detail.message : 'No se pudo aprobar el baseline.');
+        return;
+      }
+      setBaselineApproved(true);
+    } catch {
+      setBaselineError('No se pudo confirmar la aprobación del baseline.');
+    } finally {
+      setApprovingBaseline(false);
+    }
+  }
+
+  async function retryWithRepair() {
+    setRetrying(true);
+    setRetryError('');
+    try {
+      const response = await fetch(path + '/retry-with-repair', { method: 'POST', signal: AbortSignal.timeout(12000) });
+      if (!response.ok) {
+        const detail = await response.json().catch(() => null);
+        setRetryError(typeof detail?.message === 'string' ? detail.message : 'No se pudo encolar el reintento.');
+        return;
+      }
+      setRetried(true);
+    } catch {
+      setRetryError('No se pudo confirmar si se encoló el reintento.');
+    } finally {
+      setRetrying(false);
+    }
+  }
 
   async function applySolution() {
     closeButton.current?.focus({ preventScroll: true });
@@ -143,6 +230,48 @@ export function RunEvidenceModal({ projectId, runId, resultId, title, failureMes
             {applyError && <p role="alert">{applyError}</p>}
           </div>}
           {manifest && !repair && explainFailure && <p className="muted">Esta ejecución no tiene una corrección de código comprobable.</p>}
+          {manifest?.diagnosis?.category && <div className="run-evidence-explanation run-evidence-diagnosis">
+            <h4>Diagnóstico automático</h4>
+            <p>
+              <span className={`badge badge-category-${manifest.diagnosis.category}`}>
+                {CATEGORY_LABEL[manifest.diagnosis.category] ?? manifest.diagnosis.category}
+              </span>
+              {typeof manifest.diagnosis.confidence === 'number' && <>
+                {' '}· <small>confianza {Math.round(manifest.diagnosis.confidence * 100)}%</small>
+              </>}
+            </p>
+            {manifest.diagnosis.suggestedAction && <p>{manifest.diagnosis.suggestedAction}</p>}
+            {manifest.diagnosis.signals && manifest.diagnosis.signals.length > 0 && <>
+              <h5>Señales detectadas</h5>
+              <ul className="run-evidence-signals">
+                {manifest.diagnosis.signals.map(signal => (
+                  <li key={signal.code}>
+                    <code>{signal.code}</code>
+                    <small className="muted"> · {signal.category} · peso {signal.weight}</small>
+                    {signal.excerpt && <div><small><q>{signal.excerpt}</q></small></div>}
+                  </li>
+                ))}
+              </ul>
+            </>}
+            {manifest.diagnosis.repair?.strategy && <>
+              <h5>Reparación recomendada</h5>
+              <p>
+                <code>{manifest.diagnosis.repair.strategy}</code>
+                {manifest.diagnosis.repair.executor && <small className="muted"> · ejecuta: {manifest.diagnosis.repair.executor}</small>}
+              </p>
+              {manifest.diagnosis.repair.rationale && <p className="muted">{manifest.diagnosis.repair.rationale}</p>}
+              {manifest.diagnosis.repair.attempts && manifest.diagnosis.repair.attempts.length > 0 && <>
+                <small className="muted">Intentos realizados: {manifest.diagnosis.repair.attempts.length}</small>
+              </>}
+              {RUNNER_EXECUTABLE_STRATEGIES.has(manifest.diagnosis.repair.strategy) && <div className="actions" style={{ marginTop: 8 }}>
+                <button type="button" onClick={() => void retryWithRepair()} disabled={retrying || retried}>
+                  {retrying ? 'Encolando…' : retried ? 'Encolado' : 'Reintentar con estrategia'}
+                </button>
+                {retryError && <p role="alert">{retryError}</p>}
+                {retried && <p role="status">Se encoló un nuevo run con la estrategia recomendada. Abre la lista de ejecuciones para seguirlo.</p>}
+              </div>}
+            </>}
+          </div>}
         </section>}
         {error && <div role="alert"><p>{error}</p><button type="button" className="secondary" onClick={() => {
           setError(''); setRetry(value => value + 1);
@@ -166,6 +295,61 @@ export function RunEvidenceModal({ projectId, runId, resultId, title, failureMes
           <h4>Video de ejecución</h4>
           <video controls preload="metadata" src={videoUrl} />
           <a href={videoUrl} download={`video-${resultId}.webm`}><Download size={12} /> Descargar video</a>
+        </section>}
+        {manifest?.visual && <section aria-label="Comparación visual">
+          <h4>Visual</h4>
+          <p>
+            <span className={`badge badge-visual-${manifest.visual.status}`}>{VISUAL_LABEL[manifest.visual.status]}</span>
+            {' '}<small className="muted">hash <code>{manifest.visual.hash.slice(0, 12)}…</code></small>
+          </p>
+          {manifest.visual.status === 'changed' && manifest.visual.previousHash && <p className="muted">
+            <small>Baseline anterior: <code>{manifest.visual.previousHash.slice(0, 12)}…</code>. Revisa manualmente si la diferencia es esperada antes de aprobar un baseline nuevo.</small>
+          </p>}
+          {(manifest.visual.imageKey || manifest.visual.status === 'changed') && <div className="visual-compare">
+            {manifest.visual.status === 'changed' && scenarioId && <figure>
+              <figcaption><small>Baseline</small></figcaption>
+              <img src={`/api/projects/${projectId}/scenarios/${scenarioId}/visual-baseline/image${environmentId ? `?environmentId=${environmentId}` : ''}`} alt="Baseline visual" />
+            </figure>}
+            {manifest.visual.imageKey && <figure>
+              <figcaption><small>Este run</small></figcaption>
+              <img src={`${path}/screenshot/${manifest.visual.imageKey}`} alt="Captura del run" />
+            </figure>}
+          </div>}
+          {manifest.visual.status === 'changed' && <div className="actions">
+            <button type="button" onClick={() => void approveBaseline()} disabled={approvingBaseline || baselineApproved}>
+              {approvingBaseline ? 'Aprobando…' : baselineApproved ? 'Aprobado' : 'Aprobar baseline'}
+            </button>
+            {baselineError && <p role="alert">{baselineError}</p>}
+            {baselineApproved && <p role="status">Baseline aprobado. El próximo run lo tomará como referencia.</p>}
+          </div>}
+        </section>}
+        {manifest?.axe && manifest.axe.violations.length > 0 && <section aria-label="Accesibilidad">
+          <h4>Accesibilidad (axe-core)</h4>
+          <p className="muted">
+            {manifest.axe.violations.length} regla{manifest.axe.violations.length > 1 ? 's' : ''} con hallazgos sobre {manifest.axe.url ?? 'la página'}.
+          </p>
+          <ul className="axe-violations">
+            {manifest.axe.violations.slice(0, 10).map(violation => (
+              <li key={violation.id}>
+                <div>
+                  <code>{violation.id}</code>
+                  {violation.impact && <span className={`badge badge-axe-${violation.impact}`} style={{ marginLeft: 6 }}>{violation.impact}</span>}
+                </div>
+                <div className="muted"><small>{violation.help}</small></div>
+                {violation.nodes.length > 0 && <ul className="axe-nodes">
+                  {violation.nodes.slice(0, 3).map((node, i) => (
+                    <li key={i}>
+                      <code>{node.target.join(' ') || '—'}</code>
+                      {node.failureSummary && <div className="muted"><small>{node.failureSummary}</small></div>}
+                    </li>
+                  ))}
+                  {violation.nodes.length > 3 && <li className="muted"><small>y {violation.nodes.length - 3} nodo(s) más…</small></li>}
+                </ul>}
+                {violation.helpUrl && /^https?:\/\//i.test(violation.helpUrl) && <a href={violation.helpUrl} target="_blank" rel="noreferrer noopener"><small>Documentación</small></a>}
+              </li>
+            ))}
+            {manifest.axe.violations.length > 10 && <li className="muted"><small>y {manifest.axe.violations.length - 10} regla(s) más…</small></li>}
+          </ul>
         </section>}
         {manifest?.trace && <a href={`${base}/trace/${resultId}`} download={`trace-${resultId}.zip`}>
           <Download size={12} /> Descargar traza (.zip)

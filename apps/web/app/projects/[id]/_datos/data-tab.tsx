@@ -212,6 +212,13 @@ export function DataTab({ project: initial, ipa, role }: { project: Project; ipa
             <div className="detail-card__body"><p className="muted">No se pudo consultar la evaluación. No hay una puntuación disponible.</p>
               <Link href={`/projects/${project.id}/calidad/ipa`}>Consultar IPA →</Link></div></>}
       </section>
+      <section className="detail-card">
+        <header className="detail-card__head"><h2>Fábrica de datos de prueba</h2></header>
+        <div className="detail-card__body">
+          <p className="muted">Secuencias HTTP declarativas que regeneran el dataset antes de un escenario, dentro del alcance autorizado del entorno.</p>
+          <Link href={`/projects/${project.id}/data-fixtures`}>Administrar fixtures →</Link>
+        </div>
+      </section>
       <AnalysisCard report={report} documents={documents ?? []}
         projectId={can(role, 'document.upload') ? project.id : undefined}
         onClarified={updated => { setReport(updated); router.refresh(); }}
