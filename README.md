@@ -291,9 +291,10 @@ El provisioner rechaza paths fuera del allowlist del entorno (reutiliza el url-g
 Cada paso admite, además de `method`/`path`/`body`/`headers`/`expectStatus`, dos campos que lo convierten en un motor ligero de pruebas de API con **chaining**:
 
 - `capture`: mapa `nombre -> json-path` que extrae valores del cuerpo JSON de la respuesta (p. ej. `{ "userId": "id", "ord": "data.order.id" }`). Esos valores se interpolan en los pasos siguientes con `{{nombre}}` dentro de `path`, `headers` y `body`. Así se resuelven dependencias de datos (crear usuario → capturar id → crear orden para ese id).
-- `expectBody`: lista de aserciones sobre la respuesta — `{ path, equals }` (igualdad profunda), `{ path, contains }` (substring) o `{ path, exists }` (presencia). Permite validar contratos sin herramienta aparte. Un fallo aborta con `assertion-failed`.
+- `expectBody`: lista de aserciones sobre valores de la respuesta — `{ path, equals }` (igualdad profunda), `{ path, contains }` (substring) o `{ path, exists }` (presencia). Un fallo aborta con `assertion-failed`.
+- `expectSchema`: valida la **forma** del cuerpo contra un JSON Schema (subset: `type`, `properties`, `required`, `items`, `enum`, `nullable`, `additionalProperties`, `minItems`/`maxItems`, uniones de tipo). Es contract testing de estructura, no solo de valores puntuales. Un fallo aborta con `schema-mismatch` indicando la ruta.
 
-El cuerpo solo se parsea como JSON cuando el paso usa `capture` o `expectBody`; si no es JSON válido, aborta con `response-not-json`, y un `capture` sin valor con `capture-missing`.
+El cuerpo solo se parsea como JSON cuando el paso usa `capture`, `expectBody` o `expectSchema`; si no es JSON válido, aborta con `response-not-json`, y un `capture` sin valor con `capture-missing`. El validador de esquema es propio y determinista (`response-schema.ts`), sin dependencias externas.
 
 ### Observabilidad del propio AutoQA
 

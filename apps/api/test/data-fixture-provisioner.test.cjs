@@ -194,3 +194,32 @@ test('readFixtureSteps parsea capture y expectBody válidos', () => {
   assert.deepEqual(step.capture, { userId: 'id' });
   assert.equal(step.expectBody.length, 2);
 });
+
+// --- Contract testing: expectSchema ---
+
+test('expectSchema valida la forma de la respuesta y pasa', async () => {
+  const f = fakeFetchJson(() => ({ status: 200, json: { id: 1, name: 'x', tags: ['a', 'b'] } }));
+  const r = await provisionFixture([
+    { method: 'GET', path: '/api/x', expectSchema: {
+      type: 'object', required: ['id', 'name'],
+      properties: { id: { type: 'integer' }, name: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } } },
+    } },
+  ], env, { fetchImpl: f.impl, resolver });
+  assert.equal(r.ok, true);
+});
+
+test('expectSchema aborta con schema-mismatch cuando la forma no coincide', async () => {
+  const f = fakeFetchJson(() => ({ status: 200, json: { id: 'no-entero' } }));
+  const r = await provisionFixture([
+    { method: 'GET', path: '/api/x', expectSchema: { type: 'object', required: ['id'], properties: { id: { type: 'integer' } } } },
+  ], env, { fetchImpl: f.impl, resolver });
+  assert.equal(r.ok, false);
+  assert.equal(r.error, 'schema-mismatch');
+});
+
+test('readFixtureSteps conserva expectSchema objeto y descarta no-objeto', () => {
+  const [a] = readFixtureSteps([{ method: 'GET', path: '/api/x', expectSchema: { type: 'object' } }]);
+  assert.deepEqual(a.expectSchema, { type: 'object' });
+  const [b] = readFixtureSteps([{ method: 'GET', path: '/api/y', expectSchema: [1, 2] }]);
+  assert.equal(b.expectSchema, undefined);
+});

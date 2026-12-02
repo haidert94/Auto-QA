@@ -6,6 +6,7 @@
 // El productor expone un helper `defaultFetch` que delega al global.
 
 import { validateExplorationUrl, defaultResolver, type AddressResolver, type GuardScope } from '../exploration/url-guard';
+import { validateSchema, type JsonSchema } from './response-schema';
 
 export const MAX_STEPS = 20;
 export const MAX_BODY_BYTES = 64 * 1024;
@@ -35,6 +36,8 @@ export type FixtureStep = {
   capture?: Record<string, string>;
   // Contract testing ligero: aserciones sobre el cuerpo de la respuesta.
   expectBody?: FixtureAssertion[];
+  // Contract testing de forma: valida el cuerpo contra un JSON Schema (subset).
+  expectSchema?: JsonSchema;
 };
 
 export type ProvisionEnvironment = {
@@ -119,6 +122,9 @@ export function readFixtureSteps(raw: unknown): FixtureStep[] {
       }
     }
 
+    const expectSchema = step.expectSchema && typeof step.expectSchema === 'object' && !Array.isArray(step.expectSchema)
+      ? step.expectSchema as JsonSchema : undefined;
+
     steps.push({
       method, path,
       ...(step.body !== undefined ? { body: step.body } : {}),
@@ -126,6 +132,7 @@ export function readFixtureSteps(raw: unknown): FixtureStep[] {
       ...(expectStatus ? { expectStatus } : {}),
       ...(Object.keys(capture).length ? { capture } : {}),
       ...(expectBody.length ? { expectBody } : {}),
+      ...(expectSchema ? { expectSchema } : {}),
     });
   }
   return steps;
@@ -191,14 +198,26 @@ export async function provisionFixture(
         results.push({ index: i, method: step.method, url, status: response.status, ok: false, durationMs, error: 'unexpected-status' });
         return { ok: false, results, abortedAt: i, error: 'unexpected-status' };
       }
-      // El cuerpo se parsea como JSON solo si capture o expectBody lo piden.
-      const needsBody = (step.capture && Object.keys(step.capture).length > 0) || (step.expectBody && step.expectBody.length > 0);
+      // El cuerpo se parsea como JSON solo si capture, expectBody o
+      // expectSchema lo piden.
+      const needsBody = (step.capture && Object.keys(step.capture).length > 0)
+        || (step.expectBody && step.expectBody.length > 0)
+        || step.expectSchema !== undefined;
       let parsed: unknown;
       if (needsBody) {
         try { parsed = response.body ? JSON.parse(response.body) : undefined; }
         catch {
           results.push({ index: i, method: step.method, url, status: response.status, ok: false, durationMs, error: 'response-not-json' });
           return { ok: false, results, abortedAt: i, error: 'response-not-json' };
+        }
+      }
+      // Contract testing de forma: valida el cuerpo contra el JSON Schema.
+      if (step.expectSchema) {
+        const schemaErrors = validateSchema(parsed, step.expectSchema);
+        if (schemaErrors.length > 0) {
+          const detail = schemaErrors.slice(0, 3).map(e => `${e.path}: ${e.message}`).join('; ');
+          results.push({ index: i, method: step.method, url, status: response.status, ok: false, durationMs, error: 'schema-mismatch:' + detail });
+          return { ok: false, results, abortedAt: i, error: 'schema-mismatch' };
         }
       }
       // Aserciones de contrato sobre la respuesta.
