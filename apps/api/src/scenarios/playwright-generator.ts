@@ -534,13 +534,48 @@ function harnessPathLiteral(rule: HarnessPath): string {
     : `{ host: '${escapeJsString(rule.host)}', path: '${escapeJsString(rule.path)}' }`;
 }
 
+// Stub de red para aislar dependencias externas durante un escenario. El
+// harness registra estas rutas DESPUÉS del filtro de alcance, así que ganan
+// prioridad: una petición que casa con un mock se responde con el stub y no
+// pasa por el url-guard; si no casa, cae al guard con route.fallback().
+export type HarnessMock = {
+  urlPattern: string;           // glob de Playwright, p. ej. **/api.pagos.com/**
+  method?: string;              // limita por método; ausente = cualquiera
+  status: number;
+  contentType?: string;
+  body?: string;
+};
+
 export type HarnessEnvironment = {
   baseUrl: string | null;
   allowedHosts: string[];
   allowedPaths: HarnessPath[];
   excludedPaths: HarnessPath[];
   allowWrites?: boolean;
+  mocks?: HarnessMock[];
 };
+
+const MOCK_METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS']);
+const MAX_MOCKS = 20;
+const MAX_MOCK_BODY = 64 * 1024;
+
+// Sanea una lista de mocks provenientes de configuración/entrada no confiable.
+export function readRunMocks(raw: unknown): HarnessMock[] {
+  if (!Array.isArray(raw)) return [];
+  const mocks: HarnessMock[] = [];
+  for (const entry of raw.slice(0, MAX_MOCKS)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const m = entry as Record<string, unknown>;
+    const urlPattern = typeof m.urlPattern === 'string' ? m.urlPattern.trim() : '';
+    const status = typeof m.status === 'number' && Number.isInteger(m.status) && m.status >= 100 && m.status < 600 ? m.status : 0;
+    if (!urlPattern || urlPattern.length > 500 || !status) continue;
+    const method = typeof m.method === 'string' && MOCK_METHODS.has(m.method.trim().toUpperCase()) ? m.method.trim().toUpperCase() : undefined;
+    const contentType = typeof m.contentType === 'string' ? m.contentType.slice(0, 120) : undefined;
+    const body = typeof m.body === 'string' && m.body.length <= MAX_MOCK_BODY ? m.body : undefined;
+    mocks.push({ urlPattern, status, ...(method ? { method } : {}), ...(contentType ? { contentType } : {}), ...(body !== undefined ? { body } : {}) });
+  }
+  return mocks;
+}
 
 export type HarnessTarget = {
   // CHROMIUM | FIREFOX | WEBKIT. Null = CHROMIUM por compatibilidad.
@@ -784,6 +819,22 @@ export function generateHarnessedSpec(
   lines.push('  });');
   lines.push('});');
   lines.push('');
+  // Mocks de red: se registran DESPUÉS del guard, así Playwright los evalúa
+  // primero. Lo que casa se responde con el stub; lo que no, cae al guard con
+  // route.fallback(). Permite aislar dependencias externas (pagos, terceros).
+  const mocks = readRunMocks(env.mocks);
+  if (mocks.length) {
+    lines.push(`const MOCKS = ${JSON.stringify(mocks)};`);
+    lines.push('test.beforeEach(async ({ context }) => {');
+    lines.push('  for (const mock of MOCKS) {');
+    lines.push('    await context.route(mock.urlPattern, async route => {');
+    lines.push('      if (mock.method && route.request().method().toUpperCase() !== mock.method) { await route.fallback(); return; }');
+    lines.push('      await route.fulfill({ status: mock.status, contentType: mock.contentType, body: mock.body });');
+    lines.push('    });');
+    lines.push('  }');
+    lines.push('});');
+    lines.push('');
+  }
   if (target.sharedSteps) lines.push(FRAME_DIAGNOSTICS_SOURCE);
   const uploadHelper = generateUploadFixtureHelper(collectUploadKinds(scenario.steps));
   if (uploadHelper) lines.push(uploadHelper);
