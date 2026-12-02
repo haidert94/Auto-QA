@@ -3,6 +3,7 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import type { ScenarioListItem, ScenarioStep } from './scenario-card';
 import { GHERKIN_KEYWORDS, gherkinKeyword, scenarioStepText, type GherkinKeyword } from './scenario-presentation';
+import { DslStepAssistant } from './dsl-step-assistant';
 
 const MAX_STEPS = 50;
 const MAX_ACTION_LENGTH = 1000;
@@ -161,5 +162,6 @@ export function ScenarioStepsEditor({ steps, scenarios, onChange, disabled = fal
     </ol>
     <button type="button" className="secondary" disabled={steps.length >= MAX_STEPS}
       onClick={() => onChange([...steps, { keyword: steps.length ? 'Y' : 'Dado', text: '' }])}>Agregar paso</button>
+    {!disabled && <DslStepAssistant />}
   </fieldset>;
 }

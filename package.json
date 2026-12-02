@@ -49,7 +49,7 @@
     "test:automation-validation": "npm --workspace apps/api run build && node --test apps/api/test/automation-validation.test.cjs",
     "test:request-filter": "npm --workspace apps/explorer run build && node --test apps/explorer/test/request-filter.test.cjs",
     "test:session": "npm --workspace apps/api run build && node --test apps/api/test/element-inventory.test.cjs apps/api/test/storage-state.test.cjs apps/api/test/storage-state-roundtrip.test.cjs",
-    "test:dsl-vocabulary": "npm --workspace apps/api run build && node --test apps/api/test/upload-fixtures.test.cjs apps/api/test/multi-tab.test.cjs",
+    "test:dsl-vocabulary": "npm --workspace apps/api run build && node --test apps/api/test/upload-fixtures.test.cjs apps/api/test/multi-tab.test.cjs apps/api/test/step-dsl.test.cjs",
     "test:medicion": "npm --workspace apps/api run build && node --test scripts/medicion/test/medicion.test.cjs",
     "medicion:diagnostico": "node scripts/medicion/exp2-diagnostico.cjs",
     "medicion:flakiness": "node scripts/medicion/exp2-flakiness.cjs",
