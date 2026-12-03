@@ -34,9 +34,9 @@ Fuente de requisitos: [docs/REQUIREMENTS.md](../../docs/REQUIREMENTS.md) · revi
 > Consulta la fuente para ver todos los requisitos.
 
 ### Cambios recientes en archivos
+- [apps/api/src/projects/storage-state.ts](../../apps/api/src/projects/storage-state.ts) · revisión b56f9861
+- [apps/api/test/storage-state.test.cjs](../../apps/api/test/storage-state.test.cjs) · revisión f10ea7ff
 - [apps/web/app/api/projects/\[projectId\]/data-fixtures/import-openapi/route.ts](../../apps/web/app/api/projects/%5BprojectId%5D/data-fixtures/import-openapi/route.ts) · revisión b801c737
 - [apps/web/app/api/projects/\[projectId\]/environments/\[environmentId\]/storage-state/route.ts](../../apps/web/app/api/projects/%5BprojectId%5D/environments/%5BenvironmentId%5D/storage-state/route.ts) · revisión de961371
 - [apps/web/test/api-proxy-routes.test.cjs](../../apps/web/test/api-proxy-routes.test.cjs) · revisión e4bc04a0
-- [README.md](../../README.md) · revisión e25cd24c
-- [apps/web/app/api/commerce/members/\[\[...path\]\]/route.ts](../../apps/web/app/api/commerce/members/%5B%5B...path%5D%5D/route.ts) · revisión 115323e3
 <!-- /claude-city:context -->
