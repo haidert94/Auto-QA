@@ -31,12 +31,15 @@ Fuente de requisitos: [docs/REQUIREMENTS.md](../../docs/REQUIREMENTS.md) · revi
 > RF-07 Cargar PDF, DOCX, XLSX, CSV, TXT, Markdown, JSON, YAML y YML, incluidas especificaciones OpenAPI; más adelante conectar Jira/Azure DevOps.
 > RF-08 Extraer historias de usuario, requisitos, criterios de aceptación, reglas de negocio, referencias y versiones.
 > RF-09 Marcar ambigüedades, contradicciones y ausencia de resultados esperados; solicitar aclaraciones. No inventar criterios.
+> RF-10 Mantener trazabilidad requisito - escenario - prueba - ejecución - evidencia.
+> RF-11 Explorar exclusivamente objetivos autorizados, con límites de páginas, tiempo, concurrencia y tasa.
+> RF-12 Inventariar páginas, formularios, rutas y flujos observados por rol.
 > Consulta la fuente para ver todos los requisitos.
 
 ### Cambios recientes en archivos
+- [docs/RELEASE_SECURITY.md](../../docs/RELEASE_SECURITY.md) · revisión 2c72af72
+- [scripts/test/release-security.test.mjs](../../scripts/test/release-security.test.mjs) · revisión 4b32043d
+- [scripts/release-security.mjs](../../scripts/release-security.mjs) · revisión 7a218239
 - [apps/api/src/projects/storage-state.ts](../../apps/api/src/projects/storage-state.ts) · revisión b56f9861
 - [apps/api/test/storage-state.test.cjs](../../apps/api/test/storage-state.test.cjs) · revisión f10ea7ff
-- [apps/web/app/api/projects/\[projectId\]/data-fixtures/import-openapi/route.ts](../../apps/web/app/api/projects/%5BprojectId%5D/data-fixtures/import-openapi/route.ts) · revisión b801c737
-- [apps/web/app/api/projects/\[projectId\]/environments/\[environmentId\]/storage-state/route.ts](../../apps/web/app/api/projects/%5BprojectId%5D/environments/%5BenvironmentId%5D/storage-state/route.ts) · revisión de961371
-- [apps/web/test/api-proxy-routes.test.cjs](../../apps/web/test/api-proxy-routes.test.cjs) · revisión e4bc04a0
 <!-- /claude-city:context -->

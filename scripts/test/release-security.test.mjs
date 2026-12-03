@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { assessCodeQL, auditDependencies, createEvidence, POLICY, verifyDeploymentEvidence } from '../release-security.mjs';
+import { assessCodeQL, assessQuality, auditDependencies, createEvidence, POLICY, verifyDeploymentEvidence } from '../release-security.mjs';
 
 const kev = { vulnerabilities: [{ cveID: 'CVE-2024-99999' }] };
 const reference = 'GHSA-abcd-efgh-ijkl';
@@ -28,6 +28,24 @@ test('requires real CodeQL evidence and rejects high or unclassified security fi
   assert.throws(() => assessCodeQL(sarif('7.0')), /alto/u);
   assert.throws(() => assessCodeQL(sarif(null)), /clasificación/u);
   assert.throws(() => assessCodeQL([]), /SARIF/u);
+});
+
+// Igual que sarif(), pero para reglas de calidad: sin security-severity y con
+// la etiqueta quality, que es como las publica CodeQL. El nivel va en
+// result.level, no en defaultConfiguration, tal y como llega el SARIF real.
+function calidad(level) {
+  return [{ version: '2.1.0', runs: [{ tool: { driver: { name: 'CodeQL', rules: [{ id: 'js/quality',
+    defaultConfiguration: { level: 'warning' },
+    properties: { tags: ['correctness', 'quality'] } }] } }, results: [{ ruleId: 'js/quality', level }] }] }];
+}
+
+test('the quality gate blocks error findings and ignores the security ones', () => {
+  assert.equal(assessQuality(calidad('note')), 1);
+  assert.equal(assessQuality(calidad('warning')), 1);
+  assert.throws(() => assessQuality(calidad('error')), /calidad/u);
+  // Un hallazgo de seguridad no es cosa suya: lo cuenta assessCodeQL.
+  assert.equal(assessQuality(sarif('7.0')), 0);
+  assert.throws(() => assessQuality([]), /SARIF/u);
 });
 
 test('approval binds the web checks to the workflow attempt and the exact candidate', () => {

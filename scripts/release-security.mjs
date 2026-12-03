@@ -67,6 +67,39 @@ export function assessCodeQL(files) {
   return count;
 }
 
+// Hallazgos de calidad: los que CodeQL no marca como de seguridad. La política
+// de publicación (assessCodeQL) se define sobre la severidad de seguridad y no
+// los mira, así que este control vive aparte y corre en push y pull request,
+// donde lo que interesa es que un error de corrección no entre en silencio.
+// Mantenerlos separados también evita cambiar lo que atestigua la evidencia
+// firmada, cuya política es claude-city-release/v1.
+//
+// El nivel se lee de result.level, que es el que GitHub publica como severidad
+// de la alerta. No sirve defaultConfiguration.level: en el SARIF real vale
+// "warning" incluso para reglas cuyos hallazgos salen como error.
+export function assessQuality(files) {
+  if (!files.length) throw new Error('CodeQL debe generar al menos un informe SARIF.');
+  let count = 0;
+  for (const file of files) {
+    if (file?.version !== '2.1.0' || !Array.isArray(file.runs) || !file.runs.length) {
+      throw new Error('Informe CodeQL inválido.');
+    }
+    for (const run of file.runs) {
+      if (run.tool?.driver?.name !== 'CodeQL' || !Array.isArray(run.results)) throw new Error('La ejecución CodeQL está incompleta.');
+      const rules = new Map([run.tool.driver, ...(run.tool.extensions ?? [])].flatMap((tool) =>
+        (tool.rules ?? []).map((rule) => [rule.id, rule.properties ?? {}])));
+      for (const result of run.results) {
+        const rule = rules.get(result.ruleId);
+        if (!rule) throw new Error('Un hallazgo de CodeQL carece de su regla verificable.');
+        if (Object.hasOwn(rule, 'security-severity') || rule.tags?.includes('security')) continue;
+        if (result.level === 'error') throw new Error('CodeQL detectó un hallazgo de calidad con nivel error.');
+        count++;
+      }
+    }
+  }
+  return count;
+}
+
 export function createEvidence(env, packageSha256, resultFlags, now = new Date()) {
   const repository = env.GITHUB_REPOSITORY;
   const sha = env.GITHUB_SHA;
@@ -116,6 +149,10 @@ async function main() {
     const names = (await fs.readdir(source)).filter((name) => name.endsWith('.sarif'));
     const count = assessCodeQL(await Promise.all(names.map((name) => readJson(path.join(source, name)))));
     console.log('Hallazgos de seguridad por debajo del umbral: ' + count);
+  } else if (command === 'codeql-quality') {
+    const names = (await fs.readdir(source)).filter((name) => name.endsWith('.sarif'));
+    const count = assessQuality(await Promise.all(names.map((name) => readJson(path.join(source, name)))));
+    console.log('Hallazgos de calidad por debajo del umbral: ' + count);
   } else if (command === 'sbom') {
     const report = await readJson(source);
     if (report.bomFormat !== 'CycloneDX' || !Array.isArray(report.components) || !report.components.length) {

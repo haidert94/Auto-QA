@@ -47,3 +47,14 @@ jobs:
       - name: Aplicar umbral de lanzamiento al SARIF
         if: inputs.enforce_release
         run: node scripts/release-security.mjs codeql "$RUNNER_TEMP/release-codeql"
+      # Hasta ahora el umbral solo corría en la publicación, de modo que en
+      # push y pull request este workflow salía verde hubiera lo que hubiera:
+      # llegaron a convivir dos alertas high con el check en verde. Aquí se
+      # aplica el mismo umbral de seguridad y, además, el de calidad, que la
+      # política de publicación no mira. Las alertas se siguen subiendo a la
+      # pestaña de seguridad: `upload` no cambia.
+      - name: Bloquear hallazgos en push y pull request
+        if: ${{ !inputs.enforce_release }}
+        run: |
+          node scripts/release-security.mjs codeql "$RUNNER_TEMP/release-codeql"
+          node scripts/release-security.mjs codeql-quality "$RUNNER_TEMP/release-codeql"
