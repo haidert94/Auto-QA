@@ -71,7 +71,11 @@ async function run() {
     // destacado y sin botón primario, y ninguna prueba lo notaba.
     const destacado = page.locator('.plan-card.plan-emphasis');
     assert.equal(await destacado.count(), 1);
-    assert.equal((await destacado.getByRole('heading').innerText()).trim(), 'Professional');
+    // Por el href y no por el título: .plan-name h3 lleva text-transform
+    // uppercase e innerText() devuelve el texto renderizado, así que comparar
+    // con 'Professional' fallaba contra 'PROFESSIONAL'. El href lleva el
+    // código del plan, que es justo lo que hay que comprobar aquí.
+    assert.equal(await destacado.getByRole('link').getAttribute('href'), '/registro?plan=professional');
     assert.equal(await page.locator('.plan-grid a.button.primary').count(), 1);
     assert.equal(await comparison.locator('th[data-recommended]').count(), 1);
     const faq = page.getByText('¿Cómo se calcula el IPA?', { exact: true });

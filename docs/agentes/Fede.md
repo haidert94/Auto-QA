@@ -36,8 +36,8 @@ Fuente de requisitos: [docs/REQUIREMENTS.md](../../docs/REQUIREMENTS.md) · revi
 > Consulta la fuente para ver todos los requisitos.
 
 ### Cambios recientes en archivos
+- [apps/web/test/commercial.e2e.cjs](../../apps/web/test/commercial.e2e.cjs) · revisión 86ce09c9
 - [apps/web/app/dashboard/page.tsx](../../apps/web/app/dashboard/page.tsx) · revisión 529a0942
-- [apps/web/test/commercial.e2e.cjs](../../apps/web/test/commercial.e2e.cjs) · revisión 9cda8076
 - [apps/web/app/_comercial/commercial.css](../../apps/web/app/_comercial/commercial.css) · revisión 86921018
 - [apps/web/app/_comercial/plan-comparison.tsx](../../apps/web/app/_comercial/plan-comparison.tsx) · revisión 760218d5
 - [apps/web/app/autoqa-server.ts](../../apps/web/app/autoqa-server.ts) · revisión 16f6c1e7
