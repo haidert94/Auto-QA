@@ -180,9 +180,15 @@ jobs:
       - name: Pruebas de navegador
         env:
           AUTOQA_UI_SCREENSHOT_DIR: ${{ runner.temp }}/capturas-ui
+        # Las dos corren siempre y el paso falla si falla cualquiera. Encadenadas
+        # sin más, un fallo en la primera dejaba la segunda sin ejecutar y el log
+        # no decía nada de ella: pasó en la corrida de 0ba1af6, donde el fallo de
+        # project-detail ocultó por completo a commercial.e2e.
         run: |
-          node apps/web/test/project-detail.e2e.cjs
-          node apps/web/test/commercial.e2e.cjs
+          estado=0
+          node apps/web/test/project-detail.e2e.cjs || estado=1
+          node apps/web/test/commercial.e2e.cjs || estado=1
+          exit $estado
       # Las capturas solo sirven cuando algo falla, y un fallo que solo se
       # reproduce en el runner es el caso en que más falta hacen.
       - name: Guardar capturas si fallan
