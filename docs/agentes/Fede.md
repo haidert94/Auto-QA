@@ -32,12 +32,13 @@ Fuente de requisitos: [docs/REQUIREMENTS.md](../../docs/REQUIREMENTS.md) · revi
 > RF-08 Extraer historias de usuario, requisitos, criterios de aceptación, reglas de negocio, referencias y versiones.
 > RF-09 Marcar ambigüedades, contradicciones y ausencia de resultados esperados; solicitar aclaraciones. No inventar criterios.
 > RF-10 Mantener trazabilidad requisito - escenario - prueba - ejecución - evidencia.
+> RF-11 Explorar exclusivamente objetivos autorizados, con límites de páginas, tiempo, concurrencia y tasa.
 > Consulta la fuente para ver todos los requisitos.
 
 ### Cambios recientes en archivos
+- [apps/web/app/dashboard/page.tsx](../../apps/web/app/dashboard/page.tsx) · revisión 529a0942
 - [apps/web/test/commercial.e2e.cjs](../../apps/web/test/commercial.e2e.cjs) · revisión 9cda8076
 - [apps/web/app/_comercial/commercial.css](../../apps/web/app/_comercial/commercial.css) · revisión 86921018
 - [apps/web/app/_comercial/plan-comparison.tsx](../../apps/web/app/_comercial/plan-comparison.tsx) · revisión 760218d5
 - [apps/web/app/autoqa-server.ts](../../apps/web/app/autoqa-server.ts) · revisión 16f6c1e7
-- [prisma/migrations/20261203020000_plan_recommended/migration.sql](../../prisma/migrations/20261203020000_plan_recommended/migration.sql) · revisión 6c5ffee1
 <!-- /claude-city:context -->

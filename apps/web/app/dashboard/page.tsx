@@ -1,5 +1,6 @@
 import Link from 'next/link';
-import { accountFetch, requireAccount, type Usage } from '../autoqa-server';
+import { redirect } from 'next/navigation';
+import { accountFetch, activeStatuses, requireAccount, type Usage } from '../autoqa-server';
 import type { ProjectSummary } from '../projects/onboarding';
 import { AppPageHeading } from '../_shell/app-page-heading';
 import { can } from '../permissions';
@@ -12,6 +13,17 @@ type DashboardUsage = Usage & {
 
 export default async function Dashboard() {
   const account = await requireAccount();
+  // Una suscripción inactiva va a facturación, no al dashboard.
+  //
+  // La regla estaba escrita en dos sitios y conectada en ninguno:
+  // requireWorkspace() en autoqa-server.ts no tiene ni una llamada en todo el
+  // repositorio, y el redirect de [flow]/page.tsx para 'dashboard' quedó
+  // inalcanzable al aparecer esta ruta estática, que gana al segmento
+  // dinámico. El resultado era que una cuenta PENDING entraba aquí y veía un
+  // dashboard vacío: WorkspaceGuard rechaza sus peticiones en la API y los
+  // .catch(() => null) de abajo se tragan los fallos. Sin error visible y sin
+  // el camino al pago.
+  if (!activeStatuses.includes(account.subscription.status)) redirect('/billing');
 
   const [projectsRes, usageRes] = await Promise.all([
     accountFetch('/projects').catch(() => null),
