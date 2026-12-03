@@ -33,13 +33,12 @@ Fuente de requisitos: [docs/REQUIREMENTS.md](../../docs/REQUIREMENTS.md) · revi
 > RF-09 Marcar ambigüedades, contradicciones y ausencia de resultados esperados; solicitar aclaraciones. No inventar criterios.
 > RF-10 Mantener trazabilidad requisito - escenario - prueba - ejecución - evidencia.
 > RF-11 Explorar exclusivamente objetivos autorizados, con límites de páginas, tiempo, concurrencia y tasa.
-> RF-12 Inventariar páginas, formularios, rutas y flujos observados por rol.
 > Consulta la fuente para ver todos los requisitos.
 
 ### Cambios recientes en archivos
-- [apps/web/app/dashboard/page.tsx](../../apps/web/app/dashboard/page.tsx) · revisión b7b01581
-- [apps/web/app/account/layout.tsx](../../apps/web/app/account/layout.tsx) · revisión 95b82a1d
-- [apps/web/app/autoqa-server.ts](../../apps/web/app/autoqa-server.ts) · revisión 6549deae
-- [apps/web/app/dashboard/layout.tsx](../../apps/web/app/dashboard/layout.tsx) · revisión d1b1f605
-- [apps/web/app/onboarding/layout.tsx](../../apps/web/app/onboarding/layout.tsx) · revisión 0921b8cb
+- [apps/web/test/commercial.e2e.cjs](../../apps/web/test/commercial.e2e.cjs) · revisión 86ce09c9
+- [apps/web/app/dashboard/page.tsx](../../apps/web/app/dashboard/page.tsx) · revisión 529a0942
+- [apps/web/app/_comercial/commercial.css](../../apps/web/app/_comercial/commercial.css) · revisión 86921018
+- [apps/web/app/_comercial/plan-comparison.tsx](../../apps/web/app/_comercial/plan-comparison.tsx) · revisión 760218d5
+- [apps/web/app/autoqa-server.ts](../../apps/web/app/autoqa-server.ts) · revisión 16f6c1e7
 <!-- /claude-city:context -->
