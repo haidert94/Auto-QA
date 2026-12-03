@@ -22,13 +22,39 @@ updates:
     ignore:
       - dependency-name: typescript
         update-types: [version-update:semver-major]
+    # Las dos listas `exclude-patterns` de abajo tienen que llevar TODA
+    # dependencia declarada con un rango 0.x, y solo esas. No se edita a mano:
+    # scripts/test/dependabot-cero-equis.test.cjs falla si se desalinean.
+    #
+    # Por qué: `update-types: [minor, patch]` no distingue 0.x de 1.x+, y en
+    # 0.x un minor es rompiente por semver — por eso `^0.14.1` no acepta
+    # 0.15.0. Sin esto, un cambio rompiente viaja dentro del PR semanal
+    # "seguro" junto a bumps triviales, y el grupo entero se cae o, peor, se
+    # mergea sin mirar. Pasó el 2026-12-03 con class-validator 0.14 -> 0.15
+    # en el PR #3: seis suites de API en rojo y el PR bloqueado por una sola
+    # de sus seis dependencias.
+    #
+    # Excluirlas del grupo NO las congela: siguen llegando, pero cada una en
+    # su propio PR, donde el diff se lee y el CI señala a la culpable.
     groups:
       production-minor-patch:
         dependency-type: production
         update-types: [minor, patch]
+        exclude-patterns:
+          - '@types/pdfkit'
+          - class-transformer
+          - class-validator
+          - pdfkit
+          - reflect-metadata
       development-minor-patch:
         dependency-type: development
         update-types: [minor, patch]
+        exclude-patterns:
+          - '@types/pdfkit'
+          - class-transformer
+          - class-validator
+          - pdfkit
+          - reflect-metadata
   - package-ecosystem: github-actions
     directory: /
     schedule:
