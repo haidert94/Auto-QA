@@ -55,20 +55,34 @@ async function run() {
     assert.equal(await comparison.getByRole('rowheader').first().evaluate(element => getComputedStyle(element).position), 'sticky');
     await page.setViewportSize({ width: 1440, height: 900 });
     assert.ok((await source.boundingBox()).x < (await finding.boundingBox()).x);
-    for (const [name, code] of [['Starter', 'starter'], ['Pro', 'pro'], ['Business', 'business']]) {
+    // El catálogo vigente lo siembra la migración 20261116000016_seed_plans_v2.
+    // Los planes anteriores (Starter, Pro) quedaron con enabled=false y
+    // /commerce/plans filtra por enabled, así que esta prueba esperaba enlaces
+    // que el servidor ya no podía renderizar: llevaba rota desde esa migración
+    // sin que nadie lo notara, porque no se ejecutaba en ningún sitio.
+    for (const [name, code] of
+      [['Essentials', 'essentials'], ['Professional', 'professional'], ['Business', 'business'], ['Enterprise', 'enterprise']]) {
       assert.equal(await page.getByRole('link', { name: 'Elegir ' + name, exact: true }).getAttribute('href'), '/registro?plan=' + code);
     }
     const faq = page.getByText('¿Cómo se calcula el IPA?', { exact: true });
     await faq.click();
     await page.getByText(/evalúa la autorización/).waitFor();
-    await comparison.getByRole('row', { name: /Monitores HTTP/ }).getByText('10 cada minuto').waitFor();
-    await comparison.getByRole('row', { name: /Pruebas de performance/ }).getByText(/100 usuarios virtuales/).waitFor();
-    assert.equal(await comparison.getByRole('row', { name: /Pruebas de performance/ }).getByText('Próximamente', { exact: true }).count(), 2);
-    assert.equal(await comparison.getByRole('row', { name: /Preparación documental/ }).getByText('Operativa', { exact: true }).count(), 3);
-    await page.getByText('$299.000', { exact: true }).waitFor();
-    await page.getByRole('link', { name: 'Elegir Pro', exact: true }).click();
-    await page.waitForURL('**/registro?plan=pro');
-    assert.equal(await page.getByRole('combobox').inputValue(), 'pro');
+    // Las capacidades HTTP_MONITORS y PERFORMANCE_TESTS desaparecieron en esa
+    // misma migración. Las equivalentes son UPTIME_MONITORS ("Disponibilidad
+    // HTTP"), operativa en los cuatro planes con un detalle distinto cada uno,
+    // y LOAD_TESTS ("Pruebas de carga"), que solo entra desde Business: en
+    // Essentials y Professional figura como "Sin incluir". IPA pasó a llamarse
+    // "IPA trazable" y sigue operativa en los cuatro.
+    await comparison.getByRole('row', { name: /Disponibilidad HTTP/ })
+      .getByText('10 monitores · intervalo ≥5 min').waitFor();
+    const carga = comparison.getByRole('row', { name: /Pruebas de carga/ });
+    await carga.getByText('20 pruebas/mes · 100 VUs · 10 min').waitFor();
+    assert.equal(await carga.getByText('Sin incluir', { exact: true }).count(), 2);
+    assert.equal(await comparison.getByRole('row', { name: /IPA trazable/ }).getByText('Operativa', { exact: true }).count(), 4);
+    await page.getByText('$630.000', { exact: true }).waitFor();
+    await page.getByRole('link', { name: 'Elegir Professional', exact: true }).click();
+    await page.waitForURL('**/registro?plan=professional');
+    assert.equal(await page.getByRole('combobox').inputValue(), 'professional');
     await page.getByLabel('Nombre completo').fill('Equipo sintético');
     await page.getByLabel('Correo electrónico').fill(email);
     await page.getByLabel('Contraseña').fill(password);
