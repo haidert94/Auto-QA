@@ -71,7 +71,7 @@
   ],
   "devDependencies": {
     "playwright-core": "^1.65.1",
-    "typescript": "^5.8.3"
+    "typescript": "^7.0.2"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1169.0",
