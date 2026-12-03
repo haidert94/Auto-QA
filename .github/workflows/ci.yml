@@ -66,7 +66,7 @@ jobs:
             --exclude=apps/web/.next/cache "${payload[@]}" -C "$RUNNER_TEMP" sbom.cdx.json
       - name: Transferir paquete al job de firma
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: autoqa-build-output
           path: ${{ runner.temp }}/release-package.tgz
@@ -193,7 +193,7 @@ jobs:
       # reproduce en el runner es el caso en que más falta hacen.
       - name: Guardar capturas si fallan
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: capturas-ui
           path: ${{ runner.temp }}/capturas-ui
@@ -218,7 +218,7 @@ jobs:
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/candidate/release-package.tgz
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-candidate
           path: ${{ runner.temp }}/candidate/release-package.tgz
