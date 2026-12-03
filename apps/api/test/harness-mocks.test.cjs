@@ -29,7 +29,9 @@ test('el spec incluye el bloque de mocks cuando hay mocks', () => {
   assert.ok(spec.includes('context.route(mock.urlPattern'));
   assert.ok(spec.includes('route.fulfill({ status: mock.status'));
   assert.ok(spec.includes('await route.fallback()'));
-  assert.ok(spec.includes('api.pagos.com'));
+  // El patrón completo tal y como se serializa, no un fragmento del host: la
+  // aserción es más estricta y no aparenta ser una comprobación de host.
+  assert.ok(spec.includes(JSON.stringify('**/api.pagos.com/**')));
 });
 
 test('sin mocks no se emite el bloque', () => {

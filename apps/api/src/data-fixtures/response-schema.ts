@@ -116,8 +116,9 @@ function typeHas(type: SchemaType | SchemaType[] | undefined, needle: SchemaType
   return Array.isArray(type) ? type.includes(needle) : type === needle;
 }
 
+// Solo se llama tras descartar null en validateAt, así que no hace falta
+// distinguirlo aquí.
 function describe(value: unknown): string {
-  if (value === null) return 'null';
   if (Array.isArray(value)) return 'array';
   return typeof value;
 }

@@ -32,13 +32,12 @@ Fuente de requisitos: [docs/REQUIREMENTS.md](../../docs/REQUIREMENTS.md) · revi
 > RF-08 Extraer historias de usuario, requisitos, criterios de aceptación, reglas de negocio, referencias y versiones.
 > RF-09 Marcar ambigüedades, contradicciones y ausencia de resultados esperados; solicitar aclaraciones. No inventar criterios.
 > RF-10 Mantener trazabilidad requisito - escenario - prueba - ejecución - evidencia.
-> RF-11 Explorar exclusivamente objetivos autorizados, con límites de páginas, tiempo, concurrencia y tasa.
 > Consulta la fuente para ver todos los requisitos.
 
 ### Cambios recientes en archivos
-- [README.md](../../README.md) · revisión 45cc3b09
-- [docs/RELEASE_SECURITY.md](../../docs/RELEASE_SECURITY.md) · revisión 8cc3c348
-- [apps/api/src/automation/inline-worker.service.ts](../../apps/api/src/automation/inline-worker.service.ts) · revisión 283f2a9f
-- [apps/web/app/api/commerce/members/\[\[...path\]\]/route.ts](../../apps/web/app/api/commerce/members/%5B%5B...path%5D%5D/route.ts) · revisión 115323e3
-- [scripts/release-security.mjs](../../scripts/release-security.mjs) · revisión 8997b29d
+- [apps/api/src/data-fixtures/openapi-import.ts](../../apps/api/src/data-fixtures/openapi-import.ts) · revisión 0dab3b1b
+- [apps/api/test/openapi-import.test.cjs](../../apps/api/test/openapi-import.test.cjs) · revisión 6e31dccb
+- [apps/api/test/data-fixture-provisioner.test.cjs](../../apps/api/test/data-fixture-provisioner.test.cjs) · revisión 56b55150
+- [scripts/medicion/test/medicion.test.cjs](../../scripts/medicion/test/medicion.test.cjs) · revisión 09f257b6
+- [apps/api/src/data-fixtures/provisioner.ts](../../apps/api/src/data-fixtures/provisioner.ts) · revisión 8d4a721b
 <!-- /claude-city:context -->

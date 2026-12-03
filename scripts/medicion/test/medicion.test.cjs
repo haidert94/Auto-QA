@@ -8,7 +8,7 @@ const { test } = require('node:test');
 const path = require('node:path');
 
 const {
-  confusionMatrix, classMetrics, macroAverage, accuracy, binaryMetrics, calibration, round,
+  confusionMatrix, classMetrics, macroAverage, binaryMetrics, calibration, round,
 } = require('../lib/metrics.cjs');
 
 test('confusionMatrix + classMetrics con un caso conocido', () => {

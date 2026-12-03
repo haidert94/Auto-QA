@@ -106,3 +106,15 @@ test('ref no resoluble produce warning y sin schema', () => {
   assert.equal(steps[0].expectSchema, undefined);
   assert.ok(warnings.some(w => w.includes('$ref')));
 });
+
+test('una propiedad llamada __proto__ se conserva y no toca el prototipo', () => {
+  // El documento llega por HTTP, así que se construye con JSON.parse: eso crea
+  // "__proto__" como propiedad propia, cosa que un literal de objeto no hace.
+  const schema = JSON.parse('{"type":"object","properties":{"__proto__":{"type":"string"},"ok":{"type":"boolean"}}}');
+  const doc = { paths: { '/x': { get: { responses: { '200': { content: { 'application/json': { schema } } } } } } } };
+  const { properties } = importOpenApi(doc).steps[0].expectSchema;
+  assert.deepEqual(Object.keys(properties).sort(), ['__proto__', 'ok']);
+  assert.ok(Object.prototype.hasOwnProperty.call(properties, '__proto__'));
+  assert.equal(Object.getPrototypeOf(properties), Object.prototype);
+  assert.equal({}.type, undefined);
+});

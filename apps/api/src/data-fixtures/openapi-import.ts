@@ -107,14 +107,19 @@ function convertSchema(
   if (Array.isArray(schema.enum)) out.enum = schema.enum.slice(0, 50);
 
   if (schema.properties && typeof schema.properties === 'object') {
-    const props: Record<string, JsonSchema> = {};
+    // Los nombres vienen del documento que sube el usuario. Se acumulan en un
+    // Map y se materializan con fromEntries: sobre un objeto literal, una
+    // propiedad llamada "__proto__" cae en el setter del prototipo, se pierde
+    // de Object.keys y deja el resultado con la cadena de prototipos tocada.
+    // Así se conserva como propiedad propia, que es lo que declara el esquema.
+    const props = new Map<string, JsonSchema>();
     for (const [key, sub] of Object.entries(schema.properties as Record<string, unknown>)) {
       if (sub && typeof sub === 'object') {
         const converted = convertSchema(sub as Record<string, unknown>, root, seenRefs, depth + 1, warnings);
-        if (converted) props[key] = converted;
+        if (converted) props.set(key, converted);
       }
     }
-    if (Object.keys(props).length) out.properties = props;
+    if (props.size) out.properties = Object.fromEntries(props);
     if (!out.type) out.type = 'object';
   }
 

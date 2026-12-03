@@ -103,10 +103,13 @@ export function readFixtureSteps(raw: unknown): FixtureStep[] {
       ? step.expectStatus.filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 100 && n < 600).slice(0, 10)
       : undefined;
 
-    const capture: Record<string, string> = {};
+    // VAR_NAME admite "__proto__", así que el mismo cuidado que en
+    // openapi-import: sobre un objeto literal esa captura se descartaría sin
+    // aviso al chocar con el setter del prototipo.
+    const capture = new Map<string, string>();
     if (step.capture && typeof step.capture === 'object' && !Array.isArray(step.capture)) {
       for (const [name, jsonPath] of Object.entries(step.capture as Record<string, unknown>)) {
-        if (VAR_NAME.test(name) && typeof jsonPath === 'string' && jsonPath.length <= 200) capture[name] = jsonPath;
+        if (VAR_NAME.test(name) && typeof jsonPath === 'string' && jsonPath.length <= 200) capture.set(name, jsonPath);
       }
     }
 
@@ -130,7 +133,7 @@ export function readFixtureSteps(raw: unknown): FixtureStep[] {
       ...(step.body !== undefined ? { body: step.body } : {}),
       ...(Object.keys(headers).length ? { headers } : {}),
       ...(expectStatus ? { expectStatus } : {}),
-      ...(Object.keys(capture).length ? { capture } : {}),
+      ...(capture.size ? { capture: Object.fromEntries(capture) } : {}),
       ...(expectBody.length ? { expectBody } : {}),
       ...(expectSchema ? { expectSchema } : {}),
     });

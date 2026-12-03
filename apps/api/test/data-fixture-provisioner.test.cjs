@@ -223,3 +223,11 @@ test('readFixtureSteps conserva expectSchema objeto y descarta no-objeto', () =>
   const [b] = readFixtureSteps([{ method: 'GET', path: '/api/y', expectSchema: [1, 2] }]);
   assert.equal(b.expectSchema, undefined);
 });
+
+test('una captura llamada __proto__ se conserva y no toca el prototipo', () => {
+  // VAR_NAME admite ese nombre; JSON.parse lo entrega como propiedad propia.
+  const [step] = readFixtureSteps(JSON.parse('[{"method":"GET","path":"/api/x","capture":{"__proto__":"$.id"}}]'));
+  assert.ok(Object.prototype.hasOwnProperty.call(step.capture, '__proto__'));
+  assert.equal(step.capture['__proto__'], '$.id');
+  assert.equal(Object.getPrototypeOf(step.capture), Object.prototype);
+});
