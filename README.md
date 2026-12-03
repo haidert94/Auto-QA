@@ -127,7 +127,7 @@ También puedes usar el binario oficial de Mailpit para Windows. Desde su carpet
 
 Para producción configura `AUTOQA_DEPLOYMENT=hosted`, `AUTOQA_MAIL_MODE=smtp` y un `AUTOQA_ACCOUNT_ORIGIN` HTTPS. Indica el servidor, puerto, remitente verificado y credenciales del proveedor con `AUTOQA_SMTP_HOST`, `AUTOQA_SMTP_PORT`, `AUTOQA_MAIL_FROM`, `AUTOQA_SMTP_USER` y `AUTOQA_SMTP_PASS`. El puerto 587 usa STARTTLS obligatorio. El 465 usa TLS desde la conexión. Para otros puertos puedes configurar `AUTOQA_SMTP_SECURE` según el proveedor. Mantén las credenciales en la configuración privada del servidor. [Opciones SMTP](https://nodemailer.com/smtp)
 
-Con Mailpit y una base de pruebas migrada en `AUTOQA_TEST_DATABASE_URL`, puedes repetir la validación.
+Con Mailpit y una base de pruebas migrada en `AUTOQA_TEST_DATABASE_URL`, puedes repetir la validación. El job `unit-tests` del CI levanta ambos servicios, así que esta suite corre también en cada push y pull request a `main`.
 
 ```powershell
 npm.cmd run test:commerce

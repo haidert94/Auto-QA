@@ -94,6 +94,20 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # commerce.test.cjs registra cuentas y lee los correos de verificación y
+      # recuperación con apps/api/test/mailpit.cjs. Misma imagen y puertos que
+      # docker-compose.yml, que es el entorno local equivalente. Sin
+      # --health-cmd a propósito: la imagen no garantiza traer una herramienta
+      # con la que sondearse desde dentro, y un health check que no se puede
+      # ejecutar deja el job colgado hasta el timeout. La espera va como paso
+      # del runner, más abajo.
+      mailpit:
+        image: axllent/mailpit:v1.32.0
+        env:
+          MP_DISABLE_VERSION_CHECK: 'true'
+        ports:
+          - 1025:1025
+          - 8025:8025
     env:
       DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/autoqa_ci?schema=public
       AUTOQA_TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/autoqa_ci?schema=public
@@ -111,6 +125,21 @@ jobs:
         run: npx prisma generate
       - name: Migrar la base de pruebas
         run: npx prisma migrate deploy
+      - name: Esperar a Mailpit
+        # Se sondea el mismo endpoint que usa findMessages en mailpit.cjs: si
+        # responde 200 aquí, responderá en la prueba. findMessages aborta a los
+        # 2 s, así que arrancar antes de tiempo daría fallos intermitentes.
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --max-time 2 \
+              'http://127.0.0.1:8025/api/v1/search?query=to%3Aprobe%40autoqa.local' > /dev/null; then
+              echo "Mailpit listo tras $attempt intento(s)."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Mailpit no respondió en 60 s; las pruebas de commerce no pueden correr."
+          exit 1
       - name: Pruebas de API y Explorer
         # test:ci compila API y Explorer una sola vez y ejecuta por glob todos
         # los ficheros *.test.cjs|mjs de apps/*/test y scripts/. Un fichero de

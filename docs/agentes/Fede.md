@@ -32,12 +32,13 @@ Fuente de requisitos: [docs/REQUIREMENTS.md](../../docs/REQUIREMENTS.md) · revi
 > RF-08 Extraer historias de usuario, requisitos, criterios de aceptación, reglas de negocio, referencias y versiones.
 > RF-09 Marcar ambigüedades, contradicciones y ausencia de resultados esperados; solicitar aclaraciones. No inventar criterios.
 > RF-10 Mantener trazabilidad requisito - escenario - prueba - ejecución - evidencia.
+> RF-11 Explorar exclusivamente objetivos autorizados, con límites de páginas, tiempo, concurrencia y tasa.
 > Consulta la fuente para ver todos los requisitos.
 
 ### Cambios recientes en archivos
+- [README.md](../../README.md) · revisión e1605cd7
 - [apps/api/src/data-fixtures/openapi-import.ts](../../apps/api/src/data-fixtures/openapi-import.ts) · revisión 0dab3b1b
 - [apps/api/test/openapi-import.test.cjs](../../apps/api/test/openapi-import.test.cjs) · revisión 6e31dccb
 - [apps/api/test/data-fixture-provisioner.test.cjs](../../apps/api/test/data-fixture-provisioner.test.cjs) · revisión 56b55150
 - [scripts/medicion/test/medicion.test.cjs](../../scripts/medicion/test/medicion.test.cjs) · revisión 09f257b6
-- [apps/api/src/data-fixtures/provisioner.ts](../../apps/api/src/data-fixtures/provisioner.ts) · revisión 8d4a721b
 <!-- /claude-city:context -->
