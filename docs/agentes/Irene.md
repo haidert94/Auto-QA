@@ -20,4 +20,8 @@ Fuente de requisitos: [docs/REQUIREMENTS.md](../../docs/REQUIREMENTS.md) · revi
 > RF-02 Definir dominios/rutas permitidos, módulos prioritarios, exclusiones y acciones prohibidas.
 > RF-11 Explorar exclusivamente objetivos autorizados, con límites de páginas, tiempo, concurrencia y tasa.
 > RF-12 Inventariar páginas, formularios, rutas y flujos observados por rol.
+
+### Cambios recientes en archivos
+- [apps/explorer/src/execution-runner.ts](../../apps/explorer/src/execution-runner.ts) · revisión 7458a06b
+- [apps/explorer/src/worker.ts](../../apps/explorer/src/worker.ts) · revisión 3a9bddf5
 <!-- /claude-city:context -->

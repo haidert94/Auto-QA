@@ -54,4 +54,23 @@ export class ProjectsController {
   ) {
     return this.service.clearStorageState(id, environmentId, workspace);
   }
+
+  @Get(':id/environments/:environmentId/network-mocks')
+  getNetworkMocks(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('environmentId', ParseUUIDPipe) environmentId: string,
+    @CurrentWorkspace() workspace: Workspace,
+  ) {
+    return this.service.getNetworkMocks(id, environmentId, workspace);
+  }
+
+  @Put(':id/environments/:environmentId/network-mocks') @RequiresRole('EDITOR')
+  setNetworkMocks(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('environmentId', ParseUUIDPipe) environmentId: string,
+    @Body() body: unknown,
+    @CurrentWorkspace() workspace: Workspace,
+  ) {
+    return this.service.setNetworkMocks(id, environmentId, body, workspace);
+  }
 }

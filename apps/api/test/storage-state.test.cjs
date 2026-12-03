@@ -78,9 +78,28 @@ test('summarize nunca expone cookies ni localStorage, solo conteos', () => {
 
 test('normaliza eliminando claves inesperadas de las cookies', () => {
   const parsed = parseStorageState({
-    cookies: [{ name: 's', value: 'v', domain: 'a.test', path: '/', extra: 'ignored', __proto__: 'danger' }],
+    cookies: [{ name: 's', value: 'v', domain: 'a.test', path: '/', extra: 'ignored' }],
     origins: [],
   });
   assert.equal('extra' in parsed.cookies[0], false);
   assert.equal(Object.keys(parsed.cookies[0]).sort().join(','), 'domain,name,path,value');
+});
+
+test('una cookie con la clave __proto__ no ensucia el resultado', () => {
+  // La entrada se construye con JSON.parse y no con un literal. En un literal,
+  // `__proto__:` invoca el setter del prototipo y un string se descarta sin
+  // dejar rastro: el objeto nunca llega a tener la clave y la prueba pasaría
+  // sin comprobar nada. Con JSON.parse sí es una propiedad propia, que es como
+  // llega de verdad desde el cuerpo de la petición.
+  const entrada = JSON.parse(
+    '{"cookies":[{"name":"s","value":"v","domain":"a.test","path":"/","__proto__":{"admin":true}}],"origins":[]}');
+  assert.equal(Object.prototype.hasOwnProperty.call(entrada.cookies[0], '__proto__'), true);
+
+  const [cookie] = parseStorageState(entrada).cookies;
+  assert.equal(Object.prototype.hasOwnProperty.call(cookie, '__proto__'), false);
+  assert.equal(Object.keys(cookie).sort().join(','), 'domain,name,path,value');
+  // El prototipo de la salida sigue siendo el de un objeto normal, y nada se
+  // ha filtrado al prototipo global.
+  assert.equal(Object.getPrototypeOf(cookie), Object.prototype);
+  assert.equal({}.admin, undefined);
 });

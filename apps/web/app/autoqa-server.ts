@@ -61,6 +61,7 @@ export type Usage = {
 export type Plan = {
   code: string; name: string; priceCop: number; maxProjects: number; maxRoles: number;
   parallelRuns: number; runAvailability: CapabilityAvailability; capabilities: PlanCapability[];
+  recommended: boolean;
 };
 
 export type OrgRole = 'OWNER' | 'ADMIN' | 'EDITOR' | 'VIEWER';
@@ -94,10 +95,24 @@ export async function requireAccount(): Promise<Account> {
   return response.json();
 }
 
-export async function requireWorkspace() {
-  if (!await sessionToken() && legacyWorkspace()) return;
+// Espejo en el cliente de lo que exige WorkspaceGuard en la API: toda ruta
+// que pase por ese guard rechaza a una organización que no esté ACTIVE o
+// TRIALING. Sin esta comprobación la página se pinta igual y son los fetch los
+// que fallan, casi siempre tragados por un .catch(), así que el usuario ve una
+// pantalla vacía en lugar del camino al pago.
+//
+// Va en los layouts firmados y no en AppShell, que es por donde pasan todos:
+// /billing y /settings también se renderizan dentro de AppShell y redirigirlos
+// a /billing sería un bucle. Por eso la regla es por área, no global.
+//
+// Devuelve la cuenta para que el layout se la pase a AppShell y no se repita
+// la consulta a /commerce/me. En modo legacy sin sesión devuelve null sin
+// redirigir, y es AppShell quien decide, igual que antes.
+export async function requireWorkspace(): Promise<Account | null> {
+  if (!await sessionToken() && legacyWorkspace()) return null;
   const account = await requireAccount();
   if (!activeStatuses.includes(account.subscription.status)) redirect('/billing');
+  return account;
 }
 
 export function allowedOrigin(request: Request) {

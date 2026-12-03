@@ -23,9 +23,9 @@ Fuente de requisitos: [docs/REQUIREMENTS.md](../../docs/REQUIREMENTS.md) · revi
 > RF-18 Mostrar requisitos no probados y escenarios bloqueados separadamente.
 
 ### Cambios recientes en archivos
-- [apps/api/src/reports/reports.controller.ts](../../apps/api/src/reports/reports.controller.ts) · revisión c850b92b
-- [apps/api/src/reports/reports.service.ts](../../apps/api/src/reports/reports.service.ts) · revisión 1f7b12ae
-- [apps/api/src/reports/work-graph.ts](../../apps/api/src/reports/work-graph.ts) · revisión d260d56e
-- [apps/api/test/work-graph.test.cjs](../../apps/api/test/work-graph.test.cjs) · revisión 672cef17
-- [apps/web/app/api/projects/\[projectId\]/report/work-graph/route.ts](../../apps/web/app/api/projects/%5BprojectId%5D/report/work-graph/route.ts) · revisión a89f44e9
+- [apps/api/src/reports/reports.service.ts](../../apps/api/src/reports/reports.service.ts) · revisión b95fe32d
+- [apps/web/app/api/projects/\[projectId\]/report/accessibility/ignore/\[ruleId\]/route.ts](../../apps/web/app/api/projects/%5BprojectId%5D/report/accessibility/ignore/%5BruleId%5D/route.ts) · revisión eb23d3e2
+- [apps/web/app/api/projects/\[projectId\]/report/accessibility/ignore/route.ts](../../apps/web/app/api/projects/%5BprojectId%5D/report/accessibility/ignore/route.ts) · revisión a04fd9bc
+- [apps/web/app/api/projects/\[projectId\]/report/release-gate/thresholds/route.ts](../../apps/web/app/api/projects/%5BprojectId%5D/report/release-gate/thresholds/route.ts) · revisión 4aa95713
+- [apps/api/src/reports/accessibility-overview.ts](../../apps/api/src/reports/accessibility-overview.ts) · revisión 52cbcecb
 <!-- /claude-city:context -->

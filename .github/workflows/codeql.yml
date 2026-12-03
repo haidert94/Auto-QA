@@ -1,6 +1,11 @@
 name: CodeQL
 
 on:
+  workflow_call:
+    inputs:
+      enforce_release:
+        type: boolean
+        default: false
   push:
     branches: [main]
   pull_request:
@@ -23,15 +28,33 @@ jobs:
       matrix:
         language: [javascript-typescript]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Inicializar CodeQL
-        uses: github/codeql-action/init@v3
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
           queries: security-and-quality
       - name: Autobuild
-        uses: github/codeql-action/autobuild@v3
+        uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
       - name: Analizar
-        uses: github/codeql-action/analyze@v3
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
+          output: ${{ runner.temp }}/release-codeql
+          upload: ${{ inputs.enforce_release && 'never' || 'always' }}
+      - name: Aplicar umbral de lanzamiento al SARIF
+        if: inputs.enforce_release
+        run: node scripts/release-security.mjs codeql "$RUNNER_TEMP/release-codeql"
+      # Hasta ahora el umbral solo corría en la publicación, de modo que en
+      # push y pull request este workflow salía verde hubiera lo que hubiera:
+      # llegaron a convivir dos alertas high con el check en verde. Aquí se
+      # aplica el mismo umbral de seguridad y, además, el de calidad, que la
+      # política de publicación no mira. Las alertas se siguen subiendo a la
+      # pestaña de seguridad: `upload` no cambia.
+      - name: Bloquear hallazgos en push y pull request
+        if: ${{ !inputs.enforce_release }}
+        run: |
+          node scripts/release-security.mjs codeql "$RUNNER_TEMP/release-codeql"
+          node scripts/release-security.mjs codeql-quality "$RUNNER_TEMP/release-codeql"

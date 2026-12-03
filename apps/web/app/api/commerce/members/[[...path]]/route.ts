@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { accountFetch, failure, projectProxy, responseCopy, sessionCookie, setting } from '../../../../autoqa-server';
+import { accountFetch, allowedOrigin, failure, projectProxy, responseCopy, sessionCookie, setting } from '../../../../autoqa-server';
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const tokenPattern = /^[a-f0-9]{64}$/;
@@ -26,6 +26,10 @@ function permitted(method: string, path: string[]): boolean {
 async function forward(request: Request, { params }: { params: Promise<{ path?: string[] }> }) {
   const { path = [] } = await params;
   if (!permitted(request.method, path)) return failure('Ruta no encontrada.', 404);
+  // La comprobación de origen se hace aquí y no solo dentro de projectProxy
+  // porque /claim no pasa por el proxy: abre sesión por su cuenta. Sin este
+  // control quedaría como el único handler mutante alcanzable entre sitios.
+  if (!allowedOrigin(request)) return failure('Solicitud fuera del origen de AutoQA.', 403);
   const suffix = path.length ? '/' + path.join('/') : '';
 
   // Caso especial: POST /claim crea cuenta y abre sesión en un solo paso.

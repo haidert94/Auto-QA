@@ -10,7 +10,11 @@ import type { GeneratorStep } from './playwright-generator';
 export type LintIssue = { code: string; message: string; severity: 'error' | 'warn' };
 
 const EXTERNAL_URL = /\b(?:https?:)?\/\/[^\s"'`]+/i;
-const SECRET_LITERAL = /\b(?:password|passwd|contrase(?:ñ|n)a|token|secret|api[_ -]?key|pin)\s*[:=]\s*['"][^'"\s]+['"]/i;
+// Detecta un valor literal tras una clave sensible. Cubre dos formas:
+//   clave="valor" / clave: 'valor'  (valor entre comillas)
+//   clave=valor                      (valor pegado, p. ej. dentro de un string
+//                                     ya existente como fill('#x', 'password=Secr3t!'))
+const SECRET_LITERAL = /\b(?:password|passwd|contrase(?:ñ|n)a|token|secret|api[_ -]?key|pin)\s*[:=]\s*(?:['"][^'"\s]+['"]|[^\s'"]+)/i;
 const DEBUG_API = /\b(?:console\.(?:log|debug|info|warn|error)|debugger\b|eval\s*\()/;
 const FORBIDDEN_WAIT = /\bpage\.waitForTimeout\s*\(/;
 

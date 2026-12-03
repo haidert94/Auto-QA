@@ -146,6 +146,16 @@ export class ScenariosController {
     return this.service.create(projectId, dto, workspace);
   }
 
+  @Post(':id/acknowledge-ui-review')
+  @RequiresRole('EDITOR')
+  acknowledgeUiReview(
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentWorkspace() workspace: Workspace,
+  ) {
+    return this.service.acknowledgeUiReview(projectId, id, workspace);
+  }
+
   @Post('suggest')
   @RequiresRole('EDITOR')
   @RequiresPlanCapability('AI_SCENARIO_GENERATION')

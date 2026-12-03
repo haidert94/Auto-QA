@@ -145,7 +145,11 @@ export function ProjectForm({ initial, onSaved, role }: { initial?: Project; onS
 
   return (
     <section className="panel">
-      <h1 id="project-settings-heading">{saved?.name ?? 'Registrar aplicación'}</h1>
+      {/* h2 y no h1: este panel se renderiza dentro del detalle del proyecto,
+          que ya pinta el nombre como h1 en su cabecera. Dos h1 con el mismo
+          texto dejan al lector de pantalla con dos títulos de página
+          compitiendo, y a Playwright con un localizador ambiguo. */}
+      <h2 id="project-settings-heading">{saved?.name ?? 'Registrar aplicación'}</h2>
       {saved && <p className="muted">Estado guardado · {statusLabels[saved.status]}</p>}
       {saved?.missingRequirements.length ? (
         <div className="status">

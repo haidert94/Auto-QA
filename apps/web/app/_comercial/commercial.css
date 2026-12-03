@@ -208,7 +208,7 @@ main:has(.commercial) > .commercial { flex: 1; }
 .compare th, .compare td { text-align: left; padding: 10px 16px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.4; }
 .compare th:first-child { width: 32%; }
 .compare thead th { background: var(--quiet); font: 600 11px/1.55 var(--mono); text-transform: uppercase; }
-.compare thead th[data-plan="pro"] { color: #2648d7; }
+.compare thead th[data-recommended] { color: #2648d7; }
 .compare tbody th { font-weight: 600; }
 .compare tbody th, .compare td { vertical-align: top; }
 .comparison-detail { display: block; color: var(--muted); }

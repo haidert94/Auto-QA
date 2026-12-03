@@ -9,6 +9,7 @@ import { CreateProjectDto, UpdateProjectDto } from './dto/create-project.dto';
 import { getMissingRequirements, prepareOnboarding } from './onboarding';
 import { parseBaseUrl } from './scope';
 import { parseStorageState, summarizeStorageState, type StorageStatePublic } from './storage-state';
+import { readRunMocks } from '../scenarios/playwright-generator';
 
 const environments = {
   orderBy: [{ position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
@@ -289,6 +290,23 @@ export class ProjectsService {
       },
     });
     return summarizeStorageState(parsed, { label, uploadedAt, expiresAt });
+  }
+
+  async getNetworkMocks(projectId: string, environmentId: string, workspace: Workspace) {
+    const environment = await this.loadScopedEnvironment(projectId, environmentId, workspace);
+    const row = await this.prisma.environment.findUnique({ where: { id: environment.id }, select: { networkMocks: true } });
+    return { mocks: readRunMocks(row?.networkMocks) };
+  }
+
+  async setNetworkMocks(projectId: string, environmentId: string, body: unknown, workspace: Workspace) {
+    const environment = await this.loadScopedEnvironment(projectId, environmentId, workspace);
+    const raw = body && typeof body === 'object' ? (body as Record<string, unknown>).mocks : body;
+    const mocks = readRunMocks(raw);
+    await this.prisma.environment.update({
+      where: { id: environment.id },
+      data: { networkMocks: mocks as unknown as Prisma.InputJsonValue },
+    });
+    return { mocks };
   }
 
   async clearStorageState(projectId: string, environmentId: string, workspace: Workspace): Promise<{ removed: true }> {

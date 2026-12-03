@@ -158,18 +158,34 @@ export class ScenariosService {
       select: {
         id: true, caseCode: true, title: true, requirementId: true, expectedResult: true, steps: true, tags: true, automation: true,
         requirementReviewRequiredAt: true,
+        uiReviewRequiredAt: true, uiReviewSteps: true,
         requirement: { select: { title: true, externalKey: true } },
         _count: { select: { results: true } },
+        flakiness: { select: { state: true, score: true } },
       },
     });
-    return scenarios.map(({ automation, ...scenario }) => {
+    return scenarios.map(({ automation, flakiness, ...scenario }) => {
       const prepared = isManualScenario(scenario) ? null : currentAutomation({ ...scenario, automation });
       return {
         ...scenario,
         tags: normalizeTags(scenario.tags),
         playwright: prepared ? { automationId: prepared.id, filename: suggestedFilename(scenario) } : null,
+        flakiness: flakiness ?? null,
       };
     });
+  }
+
+  async acknowledgeUiReview(projectId: string, scenarioId: string, workspace: Workspace) {
+    await this.ensureProject(projectId, workspace);
+    const scenario = await this.prisma.testScenario.findFirst({
+      where: { id: scenarioId, projectId, archivedAt: null }, select: { id: true },
+    });
+    if (!scenario) throw new NotFoundException('Escenario no encontrado.');
+    await this.prisma.testScenario.update({
+      where: { id: scenarioId },
+      data: { uiReviewRequiredAt: null, uiReviewSteps: [] },
+    });
+    return { acknowledged: true };
   }
 
   async listQuality(projectId: string, workspace: Workspace) {

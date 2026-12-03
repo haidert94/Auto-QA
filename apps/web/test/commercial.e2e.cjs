@@ -55,20 +55,48 @@ async function run() {
     assert.equal(await comparison.getByRole('rowheader').first().evaluate(element => getComputedStyle(element).position), 'sticky');
     await page.setViewportSize({ width: 1440, height: 900 });
     assert.ok((await source.boundingBox()).x < (await finding.boundingBox()).x);
-    for (const [name, code] of [['Starter', 'starter'], ['Pro', 'pro'], ['Business', 'business']]) {
+    // El catálogo vigente lo siembra la migración 20261116000016_seed_plans_v2.
+    // Los planes anteriores (Starter, Pro) quedaron con enabled=false y
+    // /commerce/plans filtra por enabled, así que esta prueba esperaba enlaces
+    // que el servidor ya no podía renderizar: llevaba rota desde esa migración
+    // sin que nadie lo notara, porque no se ejecutaba en ningún sitio.
+    for (const [name, code] of
+      [['Essentials', 'essentials'], ['Professional', 'professional'], ['Business', 'business'], ['Enterprise', 'enterprise']]) {
       assert.equal(await page.getByRole('link', { name: 'Elegir ' + name, exact: true }).getAttribute('href'), '/registro?plan=' + code);
     }
+    // Exactamente un plan destacado, y el que marque el catálogo. Es la
+    // comprobación que faltaba: mientras el destacado se decidía comparando
+    // plan.code con 'pro', un código retirado en esa misma migración, los tres
+    // contadores valían 0. La página de precios llevaba semanas sin plan
+    // destacado y sin botón primario, y ninguna prueba lo notaba.
+    const destacado = page.locator('.plan-card.plan-emphasis');
+    assert.equal(await destacado.count(), 1);
+    // Por el href y no por el título: .plan-name h3 lleva text-transform
+    // uppercase e innerText() devuelve el texto renderizado, así que comparar
+    // con 'Professional' fallaba contra 'PROFESSIONAL'. El href lleva el
+    // código del plan, que es justo lo que hay que comprobar aquí.
+    assert.equal(await destacado.getByRole('link').getAttribute('href'), '/registro?plan=professional');
+    assert.equal(await page.locator('.plan-grid a.button.primary').count(), 1);
+    assert.equal(await comparison.locator('th[data-recommended]').count(), 1);
     const faq = page.getByText('¿Cómo se calcula el IPA?', { exact: true });
     await faq.click();
     await page.getByText(/evalúa la autorización/).waitFor();
-    await comparison.getByRole('row', { name: /Monitores HTTP/ }).getByText('10 cada minuto').waitFor();
-    await comparison.getByRole('row', { name: /Pruebas de performance/ }).getByText(/100 usuarios virtuales/).waitFor();
-    assert.equal(await comparison.getByRole('row', { name: /Pruebas de performance/ }).getByText('Próximamente', { exact: true }).count(), 2);
-    assert.equal(await comparison.getByRole('row', { name: /Preparación documental/ }).getByText('Operativa', { exact: true }).count(), 3);
-    await page.getByText('$299.000', { exact: true }).waitFor();
-    await page.getByRole('link', { name: 'Elegir Pro', exact: true }).click();
-    await page.waitForURL('**/registro?plan=pro');
-    assert.equal(await page.getByRole('combobox').inputValue(), 'pro');
+    // Las capacidades HTTP_MONITORS y PERFORMANCE_TESTS desaparecieron en esa
+    // misma migración. Las equivalentes son UPTIME_MONITORS ("Disponibilidad
+    // HTTP"), operativa en los cuatro planes con un detalle distinto cada uno,
+    // y LOAD_TESTS ("Pruebas de carga"), que solo entra desde Business: en
+    // Essentials y Professional figura como "Sin incluir". IPA pasó a llamarse
+    // "IPA trazable" y sigue operativa en los cuatro.
+    await comparison.getByRole('row', { name: /Disponibilidad HTTP/ })
+      .getByText('10 monitores · intervalo ≥5 min').waitFor();
+    const carga = comparison.getByRole('row', { name: /Pruebas de carga/ });
+    await carga.getByText('20 pruebas/mes · 100 VUs · 10 min').waitFor();
+    assert.equal(await carga.getByText('Sin incluir', { exact: true }).count(), 2);
+    assert.equal(await comparison.getByRole('row', { name: /IPA trazable/ }).getByText('Operativa', { exact: true }).count(), 4);
+    await page.getByText('$630.000', { exact: true }).waitFor();
+    await page.getByRole('link', { name: 'Elegir Professional', exact: true }).click();
+    await page.waitForURL('**/registro?plan=professional');
+    assert.equal(await page.getByRole('combobox').inputValue(), 'professional');
     await page.getByLabel('Nombre completo').fill('Equipo sintético');
     await page.getByLabel('Correo electrónico').fill(email);
     await page.getByLabel('Contraseña').fill(password);
@@ -98,7 +126,16 @@ async function run() {
     await page.getByLabel('Nombre de la aplicación').fill('Aplicación E2E');
     await page.getByRole('button', { name: 'Guardar borrador' }).click();
     await page.waitForURL(/\/projects\/[0-9a-f-]{36}#datos$/);
-    await page.getByRole('heading', { name: 'Aplicación E2E' }).waitFor();
+    // Acotado al panel: el nombre del proyecto se pinta en dos h1, el de la
+    // cabecera y el de project-form.tsx, así que sin acotar son dos elementos
+    // y Playwright aborta. Importa el del panel Datos, que es donde aterriza
+    // la URL. Mismo descuido que el botón "Todas" de project-detail.e2e.
+    await page.getByRole('tabpanel', { name: 'Datos' })
+      .getByRole('heading', { name: 'Aplicación E2E' }).waitFor();
+    // Un solo h1 por documento. Aquí había dos con el mismo texto, el de la
+    // cabecera y el del panel de registro, que es el estado exacto en que se
+    // queda la pantalla tras guardar un borrador.
+    assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1);
     console.log('E2E correcto: portada móvil y escritorio, plan, registro, verificación, pago simulado y primer proyecto.');
   } finally {
     await browser?.close();

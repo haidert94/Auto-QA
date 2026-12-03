@@ -22,14 +22,18 @@ export function ScenarioWorkspace({ items, requirements, runs, runsAvailable, ch
   const [query, setQuery] = useState('');
   const [tag, setTag] = useState('');
   const [mode, setMode] = useState<'all' | 'results' | 'pending'>('all');
+  const [flakFilter, setFlakFilter] = useState<'' | 'QUARANTINED' | 'RECOVERING'>('');
   const [activeId, setActiveId] = useState<string | null>(items[0]?.id ?? null);
   const [editing, setEditing] = useState(false);
   const normalized = query.trim().toLocaleLowerCase('es');
   const hasResult = (item: ScenarioListItem) => item.quality?.hasResult ?? ((item._count?.results ?? 0) > 0);
   const withResults = items.filter(hasResult).length;
   const editableItems = items.filter(item => !item.quality);
+  const quarantinedCount = items.filter(item => item.flakiness?.state === 'QUARANTINED').length;
+  const recoveringCount = items.filter(item => item.flakiness?.state === 'RECOVERING').length;
   const filtered = items.filter(item => (!tag || item.tags?.includes(tag))
     && (mode === 'all' || hasResult(item) === (mode === 'results'))
+    && (!flakFilter || item.flakiness?.state === flakFilter)
     && matchesScenarioQuery(item, normalized, [item.quality?.resourceId, item.quality?.label].filter(Boolean).join(' ')));
   const { visible, results, resetPage, pagination } = useScenarioPagination(filtered);
   const firstVisibleId = visible[0]?.id ?? null;
@@ -61,6 +65,19 @@ export function ScenarioWorkspace({ items, requirements, runs, runsAvailable, ch
       ] }}
       items={items} tag={tag} onTagChange={value => { setTag(value); resetPage(); }}
     />
+    {(quarantinedCount > 0 || recoveringCount > 0) && <div className="scenario-flakiness-filter" role="group" aria-label="Filtrar por inestabilidad">
+      <button type="button" aria-pressed={!flakFilter} onClick={() => { setFlakFilter(''); resetPage(); }}>Todos</button>
+      {quarantinedCount > 0 && <button type="button" aria-pressed={flakFilter === 'QUARANTINED'}
+        className="badge badge-flakiness-quarantined"
+        onClick={() => { setFlakFilter(flakFilter === 'QUARANTINED' ? '' : 'QUARANTINED'); resetPage(); }}>
+        En cuarentena ({quarantinedCount})
+      </button>}
+      {recoveringCount > 0 && <button type="button" aria-pressed={flakFilter === 'RECOVERING'}
+        className="badge badge-flakiness-recovering"
+        onClick={() => { setFlakFilter(flakFilter === 'RECOVERING' ? '' : 'RECOVERING'); resetPage(); }}>
+        En recuperación ({recoveringCount})
+      </button>}
+    </div>}
     {items.length > 0 && <ScenarioVisibleSelection visible={visible.filter(item => !item.quality || hasRunnableSpec(item))} selected={checked} onSelectionChange={setChecked} />}
     <div className={`scenario-workspace${active ? '' : ' scenario-workspace--list-only'}`}>
       <div className="scenario-list-region">

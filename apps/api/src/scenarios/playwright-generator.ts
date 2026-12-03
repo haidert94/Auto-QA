@@ -534,13 +534,48 @@ function harnessPathLiteral(rule: HarnessPath): string {
     : `{ host: '${escapeJsString(rule.host)}', path: '${escapeJsString(rule.path)}' }`;
 }
 
+// Stub de red para aislar dependencias externas durante un escenario. El
+// harness registra estas rutas DESPUÉS del filtro de alcance, así que ganan
+// prioridad: una petición que casa con un mock se responde con el stub y no
+// pasa por el url-guard; si no casa, cae al guard con route.fallback().
+export type HarnessMock = {
+  urlPattern: string;           // glob de Playwright, p. ej. **/api.pagos.com/**
+  method?: string;              // limita por método; ausente = cualquiera
+  status: number;
+  contentType?: string;
+  body?: string;
+};
+
 export type HarnessEnvironment = {
   baseUrl: string | null;
   allowedHosts: string[];
   allowedPaths: HarnessPath[];
   excludedPaths: HarnessPath[];
   allowWrites?: boolean;
+  mocks?: HarnessMock[];
 };
+
+const MOCK_METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS']);
+const MAX_MOCKS = 20;
+const MAX_MOCK_BODY = 64 * 1024;
+
+// Sanea una lista de mocks provenientes de configuración/entrada no confiable.
+export function readRunMocks(raw: unknown): HarnessMock[] {
+  if (!Array.isArray(raw)) return [];
+  const mocks: HarnessMock[] = [];
+  for (const entry of raw.slice(0, MAX_MOCKS)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const m = entry as Record<string, unknown>;
+    const urlPattern = typeof m.urlPattern === 'string' ? m.urlPattern.trim() : '';
+    const status = typeof m.status === 'number' && Number.isInteger(m.status) && m.status >= 100 && m.status < 600 ? m.status : 0;
+    if (!urlPattern || urlPattern.length > 500 || !status) continue;
+    const method = typeof m.method === 'string' && MOCK_METHODS.has(m.method.trim().toUpperCase()) ? m.method.trim().toUpperCase() : undefined;
+    const contentType = typeof m.contentType === 'string' ? m.contentType.slice(0, 120) : undefined;
+    const body = typeof m.body === 'string' && m.body.length <= MAX_MOCK_BODY ? m.body : undefined;
+    mocks.push({ urlPattern, status, ...(method ? { method } : {}), ...(contentType ? { contentType } : {}), ...(body !== undefined ? { body } : {}) });
+  }
+  return mocks;
+}
 
 export type HarnessTarget = {
   // CHROMIUM | FIREFOX | WEBKIT. Null = CHROMIUM por compatibilidad.
@@ -693,6 +728,100 @@ export function generateHarnessedSpec(
   lines.push('  return ALLOWED_PATHS.length === 0 || ALLOWED_PATHS.some(rule => pathMatches(target, rule));');
   lines.push('}');
   lines.push('');
+  // Captura semántica (Entrega 4 del loop de autoreparación). Al terminar
+  // cada test, serializa el árbol de accesibilidad al cwd del worker como
+  // autoqa-semantic.json. El runner (execution-runner.ts) lo recoge si
+  // existe y llama recordSemanticSnapshot. Mejor-esfuerzo: un error aquí no
+  // puede empeorar el resultado del test, por eso vive en try/catch.
+  lines.push("test.afterEach(async ({ page }) => {");
+  lines.push("  try {");
+  lines.push("    const raw = await page.accessibility.snapshot({ interestingOnly: false });");
+  lines.push("    if (!raw) return;");
+  lines.push("    const simplify = (n: any): any => ({");
+  lines.push("      role: n.role,");
+  lines.push("      ...(n.name ? { name: n.name } : {}),");
+  lines.push("      ...(typeof n.level === 'number' ? { level: n.level } : {}),");
+  lines.push("      ...(n.children && n.children.length ? { children: n.children.map(simplify) } : {}),");
+  lines.push("    });");
+  lines.push("    const payload = { engine: 'autoqa-semantic@1', capturedAt: new Date().toISOString(), url: page.url(), root: simplify(raw) };");
+  lines.push("    const { writeFile: autoqaWriteFile } = await import('node:fs/promises');");
+  lines.push("    await autoqaWriteFile('autoqa-semantic.json', JSON.stringify(payload));");
+  lines.push("  } catch { /* Captura mejor-esfuerzo; no afecta el resultado. */ }");
+  lines.push("});");
+  lines.push('');
+  // Captura visual para baseline. Screenshot a página completa en PNG; el
+  // worker computa SHA-256 y lo compara con ScenarioVisualBaseline. Un fallo
+  // aquí no debería tumbar el test, pero tampoco pasar por alto: queda en
+  // try/catch y en el peor caso se omite la captura.
+  lines.push("test.afterEach(async ({ page }) => {");
+  lines.push("  try {");
+  lines.push("    await page.screenshot({ path: 'autoqa-visual.png', fullPage: true });");
+  lines.push("    // Comparación visual con tolerancia (pixelmatch) si el worker dejó");
+  lines.push("    // baseline.png y las deps están. Produce autoqa-visual-diff.{json,png}.");
+  lines.push("    // Sin deps o sin baseline, el worker cae a la comparación por hash.");
+  lines.push("    const fs = await import('node:fs/promises');");
+  lines.push("    let baseline;");
+  lines.push("    try { baseline = await fs.readFile('baseline.png'); } catch { return; }");
+  lines.push("    const pngMod = await import('pngjs').catch(() => null);");
+  lines.push("    const pmMod = await import('pixelmatch').catch(() => null);");
+  lines.push("    if (!pngMod || !pmMod) return;");
+  lines.push("    const PNG = (pngMod as any).PNG ?? (pngMod as any).default;");
+  lines.push("    const pixelmatch = (pmMod as any).default ?? pmMod;");
+  lines.push("    const current = await fs.readFile('autoqa-visual.png');");
+  lines.push("    const a = PNG.sync.read(baseline);");
+  lines.push("    const b = PNG.sync.read(current);");
+  lines.push("    if (a.width !== b.width || a.height !== b.height) {");
+  lines.push("      await fs.writeFile('autoqa-visual-diff.json', JSON.stringify({ diffPixels: -1, totalPixels: 0, diffRatio: 1, dimensionMismatch: true }));");
+  lines.push("      return;");
+  lines.push("    }");
+  lines.push("    const diff = new PNG({ width: a.width, height: a.height });");
+  lines.push("    const diffPixels = pixelmatch(a.data, b.data, diff.data, a.width, a.height, { threshold: 0.1 });");
+  lines.push("    const totalPixels = a.width * a.height;");
+  lines.push("    await fs.writeFile('autoqa-visual-diff.png', PNG.sync.write(diff));");
+  lines.push("    await fs.writeFile('autoqa-visual-diff.json', JSON.stringify({ diffPixels, totalPixels, diffRatio: totalPixels ? diffPixels / totalPixels : 0 }));");
+  lines.push("  } catch { /* La página puede estar cerrada o la comparación no disponible. */ }");
+  lines.push("});");
+  lines.push('');
+  // Auditoría axe-core. El import es dinámico: si @axe-core/playwright no
+  // está instalado en el worker, el hook se salta sin tumbar el test. El JSON
+  // cae en el cwd del worker como autoqa-axe.json y lo recoge el runner.
+  lines.push("test.afterEach(async ({ page }) => {");
+  lines.push("  try {");
+  lines.push("    const mod = await import('@axe-core/playwright').catch(() => null);");
+  lines.push("    if (!mod) return;");
+  lines.push("    const AxeBuilder = (mod as any).default ?? (mod as any).AxeBuilder;");
+  lines.push("    const results = await new AxeBuilder({ page }).analyze();");
+  lines.push("    const payload = {");
+  lines.push("      engine: 'autoqa-axe@1',");
+  lines.push("      capturedAt: new Date().toISOString(),");
+  lines.push("      url: page.url(),");
+  lines.push("      violations: (results.violations || []).slice(0, 200).map((v: any) => ({");
+  lines.push("        id: v.id, impact: v.impact, help: v.help, helpUrl: v.helpUrl,");
+  lines.push("        nodes: (v.nodes || []).slice(0, 20).map((n: any) => ({");
+  lines.push("          target: Array.isArray(n.target) ? n.target.slice(0, 5) : [],");
+  lines.push("          failureSummary: typeof n.failureSummary === 'string' ? n.failureSummary.slice(0, 500) : null,");
+  lines.push("        })),");
+  lines.push("      })),");
+  lines.push("    };");
+  lines.push("    const { writeFile: autoqaWriteFile } = await import('node:fs/promises');");
+  lines.push("    await autoqaWriteFile('autoqa-axe.json', JSON.stringify(payload));");
+  lines.push("  } catch { /* Auditoría mejor-esfuerzo; no afecta el resultado. */ }");
+  lines.push("});");
+  lines.push('');
+  // Hook de dismiss-dialogs (Entrega 4 del loop). El runner lo activa con
+  // AUTOQA_DISMISS_DIALOGS=1 cuando el fallo anterior se clasificó con la
+  // estrategia dismiss-dialogs-and-retry. page.on('dialog') se registra en las
+  // páginas YA abiertas (context.pages(): incluye la página inicial del fixture,
+  // que existe antes del listener) y en las nuevas; .catch() evita que un dialog
+  // cerrado por el SUT tumbe el test.
+  lines.push('test.beforeEach(async ({ context }) => {');
+  lines.push("  if (process.env.AUTOQA_DISMISS_DIALOGS === '1') {");
+  lines.push("    const onPage = page => page.on('dialog', d => d.dismiss().catch(() => {}));");
+  lines.push("    context.on('page', onPage);");
+  lines.push('    context.pages().forEach(onPage);');
+  lines.push('  }');
+  lines.push('});');
+  lines.push('');
   lines.push('test.beforeEach(async ({ context }) => {');
   lines.push("  await context.route('**/*', async route => {");
   lines.push('    const request = route.request();');
@@ -714,6 +843,22 @@ export function generateHarnessedSpec(
   lines.push('  });');
   lines.push('});');
   lines.push('');
+  // Mocks de red: se registran DESPUÉS del guard, así Playwright los evalúa
+  // primero. Lo que casa se responde con el stub; lo que no, cae al guard con
+  // route.fallback(). Permite aislar dependencias externas (pagos, terceros).
+  const mocks = readRunMocks(env.mocks);
+  if (mocks.length) {
+    lines.push(`const MOCKS = ${JSON.stringify(mocks)};`);
+    lines.push('test.beforeEach(async ({ context }) => {');
+    lines.push('  for (const mock of MOCKS) {');
+    lines.push('    await context.route(mock.urlPattern, async route => {');
+    lines.push('      if (mock.method && route.request().method().toUpperCase() !== mock.method) { await route.fallback(); return; }');
+    lines.push('      await route.fulfill({ status: mock.status, contentType: mock.contentType, body: mock.body });');
+    lines.push('    });');
+    lines.push('  }');
+    lines.push('});');
+    lines.push('');
+  }
   if (target.sharedSteps) lines.push(FRAME_DIAGNOSTICS_SOURCE);
   const uploadHelper = generateUploadFixtureHelper(collectUploadKinds(scenario.steps));
   if (uploadHelper) lines.push(uploadHelper);
@@ -781,11 +926,18 @@ export function generatePlaywrightConfig(options: {
   return [
     "import { defineConfig } from '@playwright/test';",
     '',
+    '// Timeout global del test. Se puede ampliar vía AUTOQA_EXTRA_TIMEOUT_MS',
+    '// cuando el runner activa el reintento con mayor timeout (Entrega 3 del',
+    '// loop de autoreparación: repair strategy retry-with-longer-timeout).',
+    'const __autoqaExtraTimeout = Number(process.env.AUTOQA_EXTRA_TIMEOUT_MS) || 0;',
+    'const __autoqaTestTimeout = Math.max(30000, 30000 + __autoqaExtraTimeout);',
+    '',
     'export default defineConfig({',
     `  outputDir: '${escapeJsString(options.outputDir)}',`,
     '  fullyParallel: false,',
     '  retries: 0,',
     '  workers: 1,',
+    '  timeout: __autoqaTestTimeout,',
     '  reporter: [[\'json\', { outputFile: \'report.json\' }]],',
     '  projects: [',
     `    { name: '${engine}', use: { browserName: '${engine}' } },`,

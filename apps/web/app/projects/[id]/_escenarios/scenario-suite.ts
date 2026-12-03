@@ -45,12 +45,13 @@ function waitForUpdate(signal: AbortSignal) {
 }
 
 export async function runScenarioSuite({
-  projectId, scenarios, environmentId, writeAuthorizationAt, signal, onProgress, onWarning,
+  projectId, scenarios, environmentId, writeAuthorizationAt, allowQuarantined, signal, onProgress, onWarning,
 }: {
   projectId: string;
   scenarios: SuiteRequest[];
   environmentId: string;
   writeAuthorizationAt?: string;
+  allowQuarantined?: boolean;
   signal: AbortSignal;
   onProgress: (results: SuiteResult[]) => void;
   onWarning: (warning: string) => void;
@@ -77,7 +78,7 @@ export async function runScenarioSuite({
         method: 'POST',
         ...(qualityUrl ? {} : {
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ environmentId, automationId: scenario.automationId, writeAuthorizationAt }),
+          body: JSON.stringify({ environmentId, automationId: scenario.automationId, writeAuthorizationAt, ...(allowQuarantined ? { allowQuarantined: true } : {}) }),
         }),
         signal: AbortSignal.timeout(15000),
       });

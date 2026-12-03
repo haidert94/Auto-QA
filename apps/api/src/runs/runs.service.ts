@@ -13,6 +13,8 @@ import { RUN_STOP_REQUESTED, RUN_CANCELED_BY_USER } from './run-cancellation';
 import { REPORT_SCENARIO_SCOPE } from './run-report-policy';
 import { currentAutomation, readPreparedAutomation } from '../scenarios/automation-agent';
 import { proposeFrameRepair, readFrameRepair } from '../scenarios/frame-repair-agent';
+import { isStrategyAutomatable, type RepairStrategyKind } from './repair-registry';
+import { approveVisualBaseline } from './visual-baseline-store';
 import { isManualScenario, MANUAL_SCENARIO_MESSAGE } from '../scenarios/scenario-tags';
 import { defaultScenarioBrowser } from '../scenarios/playwright-generator';
 import { CreateRunDto } from './dto/create-run.dto';
@@ -409,7 +411,8 @@ export class RunsService {
   }
 
   async create(projectId: string, scenarioId: string, dto: CreateRunDto, workspace: Workspace,
-    validation?: { tx: Prisma.TransactionClient; runId: string; scopeSignature: string }) {
+    validation?: { tx: Prisma.TransactionClient; runId: string; scopeSignature: string },
+    options?: { autoRepair?: boolean; allowQuarantined?: boolean }) {
     const db = validation?.tx ?? this.prisma;
     await this.ensureProject(projectId, workspace, db);
     const scenario = await db.testScenario.findFirst({
@@ -418,6 +421,20 @@ export class RunsService {
     });
     if (!scenario) throw new NotFoundException('Escenario no encontrado.');
     if (isManualScenario(scenario)) throw new BadRequestException(MANUAL_SCENARIO_MESSAGE);
+
+    // Bloqueo de cuarentena: solo lo saltamos cuando el DTO trae
+    // allowQuarantined=true (UI "Incluir escenarios en cuarentena") o el
+    // llamador es retryWithRepair (options.allowQuarantined=true).
+    // Tolerante a clientes Prisma mock donde scenarioFlakiness no exista.
+    const allowQuarantined = options?.allowQuarantined === true || dto.allowQuarantined === true;
+    if (!allowQuarantined && typeof db.scenarioFlakiness?.findUnique === 'function') {
+      const flakiness = await db.scenarioFlakiness.findUnique({
+        where: { scenarioId }, select: { state: true },
+      });
+      if (flakiness?.state === 'QUARANTINED') {
+        throw new ConflictException('Este escenario está en cuarentena por inestabilidad. Marca "Incluir escenarios en cuarentena" para ejecutarlo igualmente.');
+      }
+    }
     const prepared = currentAutomation(scenario);
     if (dto.automationId !== undefined && dto.automationId !== (prepared?.id ?? null)) {
       throw new ConflictException('La automatización cambió. Actualiza el código antes de ejecutar.');
@@ -468,11 +485,103 @@ export class RunsService {
           targetBrowser,
           targetDevice: dto.targetDevice ?? null,
           targetProvider: dto.targetProvider ?? null,
+          autoRepair: options?.autoRepair === true,
         },
-        select: { id: true, status: true, scenarioId: true, environmentId: true, createdAt: true, runKey: true, targetBrowser: true, targetDevice: true, targetProvider: true },
+        select: { id: true, status: true, scenarioId: true, environmentId: true, createdAt: true, runKey: true, targetBrowser: true, targetDevice: true, targetProvider: true, autoRepair: true },
       });
     };
     return validation ? queue(validation.tx) : this.prisma.$transaction(queue);
+  }
+
+  // Encola un nuevo TestRun para el mismo escenario y entorno del resultado
+  // que recibió el usuario, marcando autoRepair=true para que el Explorer
+  // active el bucle de reparación guiado por repair.strategy durante ese run.
+  // Solo acepta estrategias que el runner sabe ejecutar hoy (ver repair-registry).
+  async retryWithRepair(projectId: string, runId: string, resultId: string, workspace: Workspace) {
+    await this.ensureProject(projectId, workspace);
+    const result = await this.prisma.testResult.findFirst({
+      where: { id: resultId, runId, run: { projectId } },
+      select: {
+        diagnosis: true, scenarioId: true,
+        run: { select: { environmentId: true, targetBrowser: true, targetDevice: true, targetProvider: true, writeAuthorizationAt: true, automation: true } },
+      },
+    });
+    if (!result) throw new NotFoundException('Resultado no encontrado.');
+    if (!result.run.environmentId) throw new BadRequestException('El run original no tiene un entorno asociado.');
+
+    const repairRaw = result.diagnosis && typeof result.diagnosis === 'object'
+      ? (result.diagnosis as Record<string, unknown>).repair : null;
+    const strategy = repairRaw && typeof repairRaw === 'object'
+      ? String((repairRaw as Record<string, unknown>).strategy ?? '') as RepairStrategyKind
+      : null;
+    if (!strategy) throw new BadRequestException('Este resultado no tiene una reparación recomendada.');
+    // Forzamos el flag para la validación: la UI solo debe disparar el retry
+    // cuando la estrategia es ejecutable por runner; comprobamos de nuevo aquí.
+    if (!isStrategyAutomatable(strategy, { AUTOQA_AUTO_RETRY: '1' })) {
+      throw new BadRequestException('La estrategia recomendada no se puede ejecutar automáticamente.');
+    }
+
+    const dto: CreateRunDto = {
+      environmentId: result.run.environmentId,
+      targetBrowser: result.run.targetBrowser as CreateRunDto['targetBrowser'],
+      targetDevice: result.run.targetDevice as CreateRunDto['targetDevice'],
+      targetProvider: result.run.targetProvider as CreateRunDto['targetProvider'],
+      writeAuthorizationAt: result.run.writeAuthorizationAt?.toISOString(),
+    };
+    // Un retry manual por el QA ignora la cuarentena: fue iniciado con
+    // intención explícita desde el modal de evidencia.
+    return this.create(projectId, result.scenarioId, dto, workspace, undefined, { autoRepair: true, allowQuarantined: true });
+  }
+
+  // Aprueba el baseline visual del par (scenario, environment) del result
+  // indicado, usando el hash que acaba de capturar el runner. Falla con 409
+  // si el baseline cambió entre la lectura del modal y la aprobación.
+  async approveVisualBaseline(projectId: string, runId: string, resultId: string, workspace: Workspace) {
+    await this.ensureProject(projectId, workspace);
+    const result = await this.prisma.testResult.findFirst({
+      where: { id: resultId, runId, run: { projectId } },
+      select: { scenarioId: true, evidence: true, run: { select: { environmentId: true } } },
+    });
+    if (!result) throw new NotFoundException('Resultado no encontrado.');
+    const evidence = result.evidence && typeof result.evidence === 'object' ? result.evidence as Record<string, unknown> : null;
+    const visual = evidence && evidence.visual && typeof evidence.visual === 'object' ? evidence.visual as Record<string, unknown> : null;
+    const newHash = typeof visual?.hash === 'string' ? visual.hash : '';
+    const previousHash = typeof visual?.previousHash === 'string' ? visual.previousHash : '';
+    const newImageKey = typeof visual?.imageKey === 'string' && /^[0-9a-f]{32}$/.test(visual.imageKey) ? visual.imageKey : null;
+    if (!/^[a-f0-9]{64}$/.test(newHash)) throw new BadRequestException('Este resultado no tiene un hash visual aprobable.');
+    try {
+      return await approveVisualBaseline(this.prisma, {
+        scenarioId: result.scenarioId,
+        environmentId: result.run.environmentId ?? null,
+        expectedHash: previousHash,
+        newHash,
+        newImageKey,
+      });
+    } catch (err) {
+      if ((err as { code?: string }).code === 'VISUAL_BASELINE_STALE') {
+        throw new ConflictException('El baseline cambió desde que viste este resultado. Vuelve a ejecutar y aprueba sobre la captura más reciente.');
+      }
+      throw err;
+    }
+  }
+
+  // Imagen del baseline visual por (scenarioId, environmentId). La sirve
+  // como PNG. Si no hay baseline o no tiene imageKey, 404.
+  async visualBaselineImage(projectId: string, scenarioId: string, environmentId: string | null, workspace: Workspace): Promise<Buffer> {
+    await this.ensureProject(projectId, workspace);
+    const scenario = await this.prisma.testScenario.findFirst({
+      where: { id: scenarioId, projectId }, select: { id: true },
+    });
+    if (!scenario) throw new NotFoundException('Escenario no encontrado.');
+    const baseline = await this.prisma.scenarioVisualBaseline.findFirst({
+      where: { scenarioId, environmentId }, select: { imageKey: true },
+    });
+    if (!baseline?.imageKey || !/^[0-9a-f]{32}$/.test(baseline.imageKey)) {
+      throw new NotFoundException('Baseline visual sin imagen.');
+    }
+    const bytes = await this.evidence.read(baseline.imageKey);
+    if (!bytes) throw new NotFoundException('Imagen del baseline no disponible.');
+    return bytes;
   }
 
   async trace(projectId: string, runId: string, resultId: string, workspace: Workspace): Promise<Buffer> {
@@ -503,12 +612,19 @@ export class RunsService {
     await this.ensureProject(projectId, workspace);
     const result = await this.prisma.testResult.findFirst({
       where: { id: resultId, runId, run: { projectId } },
-      select: { evidence: true, evidenceKey: true, status: true },
+      select: { evidence: true, evidenceKey: true, status: true, diagnosis: true },
     });
     if (!result) throw new NotFoundException('Resultado no encontrado.');
     const manifest = normaliseEvidence(result.evidence, result.evidenceKey);
     const repair = result.status === 'FAILED' ? readFrameRepair(evidenceObject(result.evidence).frameRepair) : null;
-    return { status: result.status, ...manifest, frameRepair: repair, manual: manualEvidence(result.evidence) };
+    // El diagnosis se devuelve tal cual: incluye el payload del motor
+    // (category, confidence, signals, suggestedAction) y el sub-objeto repair
+    // con la estrategia recomendada y los intentos registrados por el runner.
+    return {
+      status: result.status, ...manifest, frameRepair: repair,
+      manual: manualEvidence(result.evidence),
+      diagnosis: result.diagnosis ?? null,
+    };
   }
 
   // Empaqueta un reporte consolidado en zip estilo SerenityBDD con index.html,
@@ -597,8 +713,16 @@ export class RunsService {
     });
     if (!result?.evidence) throw new NotFoundException('Esta ejecución no tiene evidencias.');
     const manifest = normaliseEvidence(result.evidence, null);
+    // El screenshot del baseline visual viaja fuera del array screenshots en
+    // manifest.visual.imageKey; lo admitimos como key válida para el endpoint.
+    const visualEvidence = result.evidence && typeof result.evidence === 'object'
+      ? (result.evidence as Record<string, unknown>).visual : null;
+    const visualKey = visualEvidence && typeof visualEvidence === 'object'
+      ? (visualEvidence as Record<string, unknown>).imageKey : null;
+    const visualDiffKey = visualEvidence && typeof visualEvidence === 'object'
+      ? (visualEvidence as Record<string, unknown>).diffImageKey : null;
     const allowed = type === 'screenshot'
-      ? manifest.screenshots.some(s => s.key === key)
+      ? manifest.screenshots.some(s => s.key === key) || visualKey === key || visualDiffKey === key
       : manifest.video === key;
     if (!allowed) throw new NotFoundException('Asset no pertenece a este resultado.');
     const bytes = await this.evidence.read(key).catch(() => null);

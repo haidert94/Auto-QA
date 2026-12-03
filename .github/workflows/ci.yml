@@ -11,6 +11,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   typecheck-and-build:
     name: Typecheck y build
@@ -23,8 +26,10 @@ jobs:
       DATABASE_URL: postgresql://ci:ci@localhost:5432/ci?schema=public
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -49,6 +54,25 @@ jobs:
       - name: Build apps/web
         working-directory: apps/web
         run: npm run build
+      - name: Empaquetar la compilación de Web y API
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          npm sbom --package-lock-only --omit=dev --sbom-format=cyclonedx > "$RUNNER_TEMP/sbom.cdx.json"
+          payload=(server.js package.json package-lock.json prisma scripts/prisma-migrate-deploy.cjs
+            apps/api/package.json apps/api/dist apps/web/package.json apps/web/next.config.ts apps/web/.next
+            apps/explorer/package.json)
+          if [[ -d apps/web/public ]]; then payload+=(apps/web/public); fi
+          tar -czf "$RUNNER_TEMP/release-package.tgz" \
+            --exclude=apps/web/.next/cache "${payload[@]}" -C "$RUNNER_TEMP" sbom.cdx.json
+      - name: Transferir paquete al job de firma
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: autoqa-build-output
+          path: ${{ runner.temp }}/release-package.tgz
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 2
 
   unit-tests:
     name: Pruebas unitarias e integración
@@ -70,12 +94,29 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # commerce.test.cjs registra cuentas y lee los correos de verificación y
+      # recuperación con apps/api/test/mailpit.cjs. Misma imagen y puertos que
+      # docker-compose.yml, que es el entorno local equivalente. Sin
+      # --health-cmd a propósito: la imagen no garantiza traer una herramienta
+      # con la que sondearse desde dentro, y un health check que no se puede
+      # ejecutar deja el job colgado hasta el timeout. La espera va como paso
+      # del runner, más abajo.
+      mailpit:
+        image: axllent/mailpit:v1.32.0
+        env:
+          MP_DISABLE_VERSION_CHECK: 'true'
+        ports:
+          - 1025:1025
+          - 8025:8025
     env:
       DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/autoqa_ci?schema=public
       AUTOQA_TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/autoqa_ci?schema=public
+      NEXT_TELEMETRY_DISABLED: '1'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -85,23 +126,102 @@ jobs:
         run: npx prisma generate
       - name: Migrar la base de pruebas
         run: npx prisma migrate deploy
-      - name: Pruebas de API y Explorer
-        # Las suites e2e de navegador se ejecutan fuera de este workflow.
-        # Follow-up pendiente: añadir npm run test:project-detail aquí
-        # (requiere `npx playwright install chromium` y arreglar primero el
-        # test preexistente "Ejecutar suite (2)" en status=DRAFT; sin esos
-        # dos pasos el workflow queda rojo cada corrida).
+      - name: Esperar a Mailpit
+        # Se sondea el mismo endpoint que usa findMessages en mailpit.cjs: si
+        # responde 200 aquí, responderá en la prueba. findMessages aborta a los
+        # 2 s, así que arrancar antes de tiempo daría fallos intermitentes.
         run: |
-          npm run test:ai
-          node --test apps/api/test/code-health.test.cjs apps/api/test/automation-validation.test.cjs
-          npm run test:scenarios
-          npm run test:playwright-generator
-          npm run test:screenshot-storage
-          npm run test:url-guard
-          npm run test:icsp
-          npm run test:plans
-          npm run test:k6
-          npm run test:request-filter
-          npm run test:lighthouse
-          npm run test:session
-          npm run test:dsl-vocabulary
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --max-time 2 \
+              'http://127.0.0.1:8025/api/v1/search?query=to%3Aprobe%40autoqa.local' > /dev/null; then
+              echo "Mailpit listo tras $attempt intento(s)."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Mailpit no respondió en 60 s; las pruebas de commerce no pueden correr."
+          exit 1
+      - name: Pruebas de API, Web y Explorer
+        # test:ci compila API, Explorer y Web una sola vez y ejecuta por glob
+        # todos los ficheros *.test.cjs|mjs de apps/*/test y scripts/. Un
+        # fichero de prueba nuevo entra en el CI sin tocar este workflow: esa
+        # es la razón de usar glob y no una lista. Los scripts test:*
+        # individuales siguen existiendo para correr un área concreta en local.
+        #
+        # La compilación de Web la necesita commerce-origin.test.cjs, que
+        # levanta el servidor real de Next para comprobar por HTTP que los
+        # handlers de /api/commerce/members rechazan las solicitudes de otro
+        # origen. Es la misma compilación que hace el job anterior, repetida
+        # aquí porque los jobs no comparten el árbol de trabajo.
+        #
+        # Secuencial (--test-concurrency=1) a propósito: varias suites usan la
+        # misma base de pruebas y en paralelo se pisan al sembrar y limpiar.
+        #
+        # Las suites e2e quedan fuera del glob porque necesitan navegador:
+        # son *.e2e.cjs y corren en el paso siguiente, no aquí.
+        run: npm run test:ci
+      # Las dos suites lanzan chromium.launch({ channel: 'chrome' }), es decir
+      # un Chrome real y no el Chromium que trae Playwright. Se instala
+      # explícitamente en lugar de confiar en el que venga en la imagen del
+      # runner, que puede cambiar sin aviso.
+      - name: Instalar Chrome
+        run: npx playwright install --with-deps chrome
+      # project-detail levanta Next contra una API simulada en proceso: no
+      # toca PostgreSQL ni Mailpit. Se ejecuta el fichero directamente y no el
+      # script test:project-detail porque ese vuelve a compilar Web, que
+      # test:ci acaba de compilar.
+      #
+      # commercial.e2e.cjs recorre el alta completa contra la API compilada y la
+      # base de este job: registro, verificación por Mailpit, pago simulado y
+      # primer proyecto. Borra al terminar la cuenta y la organización que crea.
+      # Su primera ejecución aquí falló porque esperaba los planes Starter y Pro,
+      # retirados del catálogo en noviembre; las expectativas ya están
+      # actualizadas al catálogo vigente.
+      - name: Pruebas de navegador
+        env:
+          AUTOQA_UI_SCREENSHOT_DIR: ${{ runner.temp }}/capturas-ui
+        # Las dos corren siempre y el paso falla si falla cualquiera. Encadenadas
+        # sin más, un fallo en la primera dejaba la segunda sin ejecutar y el log
+        # no decía nada de ella: pasó en la corrida de 0ba1af6, donde el fallo de
+        # project-detail ocultó por completo a commercial.e2e.
+        run: |
+          estado=0
+          node apps/web/test/project-detail.e2e.cjs || estado=1
+          node apps/web/test/commercial.e2e.cjs || estado=1
+          exit $estado
+      # Las capturas solo sirven cuando algo falla, y un fallo que solo se
+      # reproduce en el runner es el caso en que más falta hacen.
+      - name: Guardar capturas si fallan
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: capturas-ui
+          path: ${{ runner.temp }}/capturas-ui
+          if-no-files-found: ignore
+          retention-days: 7
+
+  sign-candidate:
+    name: Firmar candidato web
+    if: github.event_name == 'workflow_dispatch'
+    needs: [typecheck-and-build, unit-tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: autoqa-build-output
+          path: ${{ runner.temp }}/candidate
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/candidate/release-package.tgz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-candidate
+          path: ${{ runner.temp }}/candidate/release-package.tgz
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 2

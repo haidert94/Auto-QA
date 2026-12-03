@@ -2261,7 +2261,12 @@ async function verifyReportEvidence(page) {
   try {
     await page.getByRole('tab', { name: 'Reportes', exact: true }).click();
     const report = page.getByRole('region', { name: 'Reporte de ejecuciones', exact: true });
-    await report.getByRole('button', { name: 'Todas', exact: true }).click();
+    // Acotado al grupo a propósito: "Alcance del reporte" tiene otro botón
+    // "Todas" y solo se monta cuando el overview termina de cargar. Sin el
+    // grupo, este clic era una carrera: ganaba si llegaba antes que la
+    // respuesta y daba strict mode violation si llegaba después.
+    await report.getByRole('group', { name: 'Tipo de resultados', exact: true })
+      .getByRole('button', { name: 'Todas', exact: true }).click();
     await expect(report.getByRole('region', { name: 'Resultados de calidad' })).toBeVisible();
     await report.getByRole('button', { name: 'Seleccionar ejecución ' + reportRuns[0].id.slice(0, 8), exact: true }).click();
     const table = report.getByRole('table', { name: 'Ejecuciones registradas' });

@@ -25,6 +25,15 @@ export type ScenarioListItem = {
   requirement?: { title: string; externalKey: string | null } | null;
   _count?: { results: number };
   quality?: QualityScenarioOrigin;
+  flakiness?: { state: 'ACTIVE' | 'QUARANTINED' | 'RECOVERING'; score: number } | null;
+  uiReviewRequiredAt?: string | null;
+  uiReviewSteps?: number[];
+};
+
+const FLAKINESS_LABEL: Record<'ACTIVE' | 'QUARANTINED' | 'RECOVERING', string> = {
+  ACTIVE: 'Estable',
+  QUARANTINED: 'En cuarentena',
+  RECOVERING: 'En recuperación',
 };
 
 // Tags reservados del flujo del caso. Son mutuamente excluyentes: un escenario
@@ -128,7 +137,27 @@ export function ScenarioCard({ projectId, scenario, scenarios, requirements, onC
       <li className="scenario-card">
         <header className="scenario-card__head">
           <div style={{ flex: 1 }}>
-            <h3><Link href={`/projects/${projectId}/escenarios/${scenario.id}`}>{scenario.title}</Link></h3>
+            <h3>
+              <Link href={`/projects/${projectId}/escenarios/${scenario.id}`}>{scenario.title}</Link>
+              {scenario.flakiness && scenario.flakiness.state !== 'ACTIVE' && (
+                <span
+                  className={`badge badge-flakiness-${scenario.flakiness.state.toLowerCase()}`}
+                  title={`Flakiness score ${scenario.flakiness.score.toFixed(2)}`}
+                  style={{ marginLeft: 8 }}
+                >
+                  {FLAKINESS_LABEL[scenario.flakiness.state]}
+                </span>
+              )}
+              {scenario.uiReviewRequiredAt && (
+                <span
+                  className="badge badge-diff"
+                  title={scenario.uiReviewSteps?.length ? `Pasos afectados: ${scenario.uiReviewSteps.join(', ')}` : 'Cambios de UI detectados'}
+                  style={{ marginLeft: 8 }}
+                >
+                  Requiere revisión UI
+                </span>
+              )}
+            </h3>
             <p className="muted">
               <small>ID <code>{scenario.caseCode ?? scenario.id.slice(0, 8)}</code></small>
               {scenario.requirement && <> · <small>Requisito{scenario.requirement.externalKey

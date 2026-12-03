@@ -7,7 +7,13 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "outDir": "dist",
-    "baseUrl": "."
+    // Explícito porque TypeScript 5 y 7 lo infieren distinto. src/ importa de
+    // ../api/src, así que el rootDir real es apps/. TS5 lo deducía solo y
+    // emitía en dist/explorer/src y dist/api/src, que es lo que espera el
+    // "main" de este package.json. TS7 lo deduce como apps/explorer y marca
+    // los ficheros de api con TS6059. Fijarlo mantiene el layout de siempre
+    // bajo las dos versiones.
+    "rootDir": ".."
   },
   "include": ["src/**/*.ts"]
 }

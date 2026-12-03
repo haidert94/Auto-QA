@@ -24,5 +24,9 @@ Fuente de requisitos: [docs/REQUIREMENTS.md](../../docs/REQUIREMENTS.md) · revi
 > RF-15 Detectar cambios y regenerar solo pruebas afectadas; diferenciar fallos de producto, test, entorno y bloqueos.
 
 ### Cambios recientes en archivos
-- [apps/api/test/automation-validation.test.cjs](../../apps/api/test/automation-validation.test.cjs) · revisión 04cb0626
+- [apps/api/src/automation/inline-worker.service.ts](../../apps/api/src/automation/inline-worker.service.ts) · revisión 283f2a9f
+- [apps/api/src/runs/runs.service.ts](../../apps/api/src/runs/runs.service.ts) · revisión 8d026f33
+- [apps/api/src/runs/evidence-types.ts](../../apps/api/src/runs/evidence-types.ts) · revisión 9876c6a9
+- [apps/api/src/runs/dto/create-run.dto.ts](../../apps/api/src/runs/dto/create-run.dto.ts) · revisión 4485e516
+- [apps/api/src/runs/failure-diagnosis.ts](../../apps/api/src/runs/failure-diagnosis.ts) · revisión f884c8d9
 <!-- /claude-city:context -->

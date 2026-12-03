@@ -34,10 +34,12 @@ import { CodeHealthController } from './quality/code-health.controller';
 import { CodeHealthService } from './quality/code-health.service';
 import { AutomationValidationController } from './quality/automation-validation.controller';
 import { AutomationValidationService } from './quality/automation-validation.service';
+import { DataFixturesController } from './data-fixtures/data-fixtures.controller';
+import { DataFixturesService } from './data-fixtures/data-fixtures.service';
 
 @Module({
   imports: [ConfigModule.forRoot({ envFilePath: ['../../.env', '.env'], isGlobal: true }), PrismaModule, CommerceModule, DocumentsModule],
-  controllers: [ProjectsController, ExplorationsController, ScenariosController, RunsController, IpaController, IcspController, ReportsController, PerformanceController, MonitorsController, LoadController, AiController, AutomationController, CodeHealthController, AutomationValidationController],
+  controllers: [ProjectsController, ExplorationsController, ScenariosController, RunsController, IpaController, IcspController, ReportsController, PerformanceController, MonitorsController, LoadController, AiController, AutomationController, CodeHealthController, AutomationValidationController, DataFixturesController],
   providers: [
     ProjectsService,
     ExplorationsService,
@@ -59,6 +61,7 @@ import { AutomationValidationService } from './quality/automation-validation.ser
     InlineWorkerService,
     CodeHealthService,
     AutomationValidationService,
+    DataFixturesService,
   ],
 })
 export class AppModule {}

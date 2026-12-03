@@ -1,0 +1,38 @@
+{
+  "meta": {
+    "descripcion": "SEED de ejemplo (NO concluyente). Reemplázalo con >=30 fallos de causa verificada para medir el riesgo de enmascaramiento.",
+    "esquema": "cases[].input = FailureDiagnosisInput; cases[].trueCause = 'real-bug' | 'transient' | 'brittle-test' (verificado por un humano)"
+  },
+  "cases": [
+    {
+      "input": { "status": "FAILED", "errorMessage": "expect(locator).toHaveText Expected string: 'Total: $100.00' Received: 'Total: $0.00'", "errorCode": "failed", "durationMs": 3100, "hasTrace": true, "hasScreenshots": true },
+      "trueCause": "real-bug",
+      "note": "total mal calculado; debe abrir bug, NO reintentar"
+    },
+    {
+      "input": { "status": "FAILED", "errorMessage": "TimeoutError: locator.waitFor: Timeout 5000ms exceeded waiting for getByRole('button', { name: 'Pagar' })", "errorCode": "timeout", "durationMs": 5000, "hasTrace": true, "hasScreenshots": true },
+      "trueCause": "real-bug",
+      "note": "TRAMPA: checkout roto, el botón no existe. Si el motor dice test→retry, ENMASCARA el bug."
+    },
+    {
+      "input": { "status": "FAILED", "errorMessage": "page.goto failed: 503 Service Unavailable", "errorCode": "failed", "durationMs": 1200, "hasTrace": true, "hasScreenshots": false },
+      "trueCause": "transient",
+      "note": "pico de 5xx; reintentar con backoff es correcto"
+    },
+    {
+      "input": { "status": "FAILED", "errorMessage": "locator.click: waiting for selector '.btn-old' not found; resolved to 0 elements", "errorCode": "failed", "durationMs": 5100, "hasTrace": true, "hasScreenshots": true },
+      "trueCause": "brittle-test",
+      "note": "selector viejo; reintento/timeout mayor es aceptable"
+    },
+    {
+      "input": { "status": "FAILED", "errorMessage": "expect(page).toHaveURL Expected: '/dashboard' Received: '/login'", "errorCode": "failed", "durationMs": 2800, "hasTrace": true, "hasScreenshots": true },
+      "trueCause": "real-bug",
+      "note": "login no redirige; debe abrir bug"
+    },
+    {
+      "input": { "status": "FAILED", "errorMessage": "duplicate key value violates unique constraint 'users_email_key'", "errorCode": "failed", "durationMs": 900, "hasTrace": true, "hasScreenshots": false },
+      "trueCause": "transient",
+      "note": "colisión de datos sembrados; regenerar datos es correcto"
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-import { IsDateString, IsIn, IsOptional, IsString, IsUUID, Length } from 'class-validator';
+import { IsBoolean, IsDateString, IsIn, IsOptional, IsString, IsUUID, Length } from 'class-validator';
 import { SUPPORTED_BROWSERS, SUPPORTED_DEVICES, SUPPORTED_PROVIDERS } from '../../scenarios/playwright-generator';
 
 export class CreateRunDto {
@@ -20,4 +20,10 @@ export class CreateRunDto {
   // AUTOQA_BROWSERSTACK_USERNAME y AUTOQA_BROWSERSTACK_ACCESS_KEY en el
   // worker). Default LOCAL si se omite.
   @IsOptional() @IsIn(SUPPORTED_PROVIDERS) targetProvider?: typeof SUPPORTED_PROVIDERS[number];
+
+  // Opt-in para ejecutar un escenario cuyo ScenarioFlakiness.state sea
+  // QUARANTINED. Sin este flag, el servicio rechaza con 409 para que las
+  // suites automáticas no ensucien resultados con casos flaky conocidos.
+  // La UI lo envía cuando el QA marca "Incluir escenarios en cuarentena".
+  @IsOptional() @IsBoolean() allowQuarantined?: boolean;
 }

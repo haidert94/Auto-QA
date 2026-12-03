@@ -65,10 +65,12 @@ export function ScenarioRunDialog({ project, role, scenarios, qualityScenarios, 
   });
   const selectedScenarios = candidates.filter(({ scenario, problem }) => !problem && selectedIds.has(scenario.id))
     .map(({ scenario }) => scenario);
+  const quarantinedSelected = selectedScenarios.filter(scenario => scenario.flakiness?.state === 'QUARANTINED');
   const selectedQuality = selectedScenarios.filter(scenario => scenario.quality);
   const hasBrowser = selectedScenarios.length > selectedQuality.length;
   const [confirmedScope, setConfirmedScope] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [allowQuarantined, setAllowQuarantined] = useState(false);
   const [editingQualityId, setEditingQualityId] = useState<string | null>(null);
   const [savingQuality, setSavingQuality] = useState(false);
   const editingQuality = selectedQuality.some(item => item.id === editingQualityId);
@@ -148,6 +150,7 @@ export function ScenarioRunDialog({ project, role, scenarios, qualityScenarios, 
       })),
       environmentId,
       writeAuthorizationAt: hasBrowser && allowsWrites ? environment?.authorizedAt ?? undefined : undefined,
+      allowQuarantined,
       signal: controller.signal,
       onProgress: next => { setResults(next); onProgress(next); },
       onWarning: warning => { setTrackingWarning(warning); onTrackingWarning(warning); },
@@ -191,6 +194,20 @@ export function ScenarioRunDialog({ project, role, scenarios, qualityScenarios, 
               onClick={() => setEditingEnvironmentId(environment.id)}>Configurar cambios con datos de prueba</button>
           </div>}
         </>}
+        {quarantinedSelected.length > 0 && <div role="status" className="scenario-run-warning">
+          <p>
+            <strong>Atención:</strong> {quarantinedSelected.length} de los seleccionados está{quarantinedSelected.length > 1 ? 'n' : ''} en cuarentena por inestabilidad. Por defecto se omiten para no ensuciar los resultados de la suite.
+          </p>
+          <ul>
+            {quarantinedSelected.slice(0, 5).map(scenario => <li key={scenario.id}>{scenario.title}</li>)}
+            {quarantinedSelected.length > 5 && <li className="muted">y {quarantinedSelected.length - 5} más…</li>}
+          </ul>
+          <label className="check">
+            <input type="checkbox" checked={allowQuarantined} disabled={busy || editingQuality || savingQuality}
+              onChange={event => setAllowQuarantined(event.target.checked)} />
+            Incluir escenarios en cuarentena en esta ejecución.
+          </label>
+        </div>}
         <label className="check">
           <input type="checkbox" required checked={confirmed} disabled={busy || editingQuality || savingQuality} onChange={event => setConfirmedScope(event.target.checked ? scope : null)} />
           {!hasBrowser ? 'Confirmo ejecutar las pruebas seleccionadas dentro del alcance autorizado.' : allowsWrites
