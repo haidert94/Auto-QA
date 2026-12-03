@@ -33,12 +33,13 @@ Fuente de requisitos: [docs/REQUIREMENTS.md](../../docs/REQUIREMENTS.md) · revi
 > RF-09 Marcar ambigüedades, contradicciones y ausencia de resultados esperados; solicitar aclaraciones. No inventar criterios.
 > RF-10 Mantener trazabilidad requisito - escenario - prueba - ejecución - evidencia.
 > RF-11 Explorar exclusivamente objetivos autorizados, con límites de páginas, tiempo, concurrencia y tasa.
+> RF-12 Inventariar páginas, formularios, rutas y flujos observados por rol.
 > Consulta la fuente para ver todos los requisitos.
 
 ### Cambios recientes en archivos
+- [apps/web/css.d.ts](../../apps/web/css.d.ts) · revisión c5b903da
 - [apps/web/test/commercial.e2e.cjs](../../apps/web/test/commercial.e2e.cjs) · revisión 95d1758e
 - [apps/web/app/projects/_componentes/project-form.tsx](../../apps/web/app/projects/_componentes/project-form.tsx) · revisión fd036f02
 - [apps/web/app/account/layout.tsx](../../apps/web/app/account/layout.tsx) · revisión 95b82a1d
 - [apps/web/app/autoqa-server.ts](../../apps/web/app/autoqa-server.ts) · revisión 6549deae
-- [apps/web/app/dashboard/layout.tsx](../../apps/web/app/dashboard/layout.tsx) · revisión d1b1f605
 <!-- /claude-city:context -->
