@@ -132,6 +132,10 @@ async function run() {
     // la URL. Mismo descuido que el botón "Todas" de project-detail.e2e.
     await page.getByRole('tabpanel', { name: 'Datos' })
       .getByRole('heading', { name: 'Aplicación E2E' }).waitFor();
+    // Un solo h1 por documento. Aquí había dos con el mismo texto, el de la
+    // cabecera y el del panel de registro, que es el estado exacto en que se
+    // queda la pantalla tras guardar un borrador.
+    assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1);
     console.log('E2E correcto: portada móvil y escritorio, plan, registro, verificación, pago simulado y primer proyecto.');
   } finally {
     await browser?.close();
