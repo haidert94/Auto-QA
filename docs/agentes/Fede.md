@@ -36,9 +36,9 @@ Fuente de requisitos: [docs/REQUIREMENTS.md](../../docs/REQUIREMENTS.md) · revi
 > Consulta la fuente para ver todos los requisitos.
 
 ### Cambios recientes en archivos
+- [README.md](../../README.md) · revisión 45cc3b09
 - [docs/RELEASE_SECURITY.md](../../docs/RELEASE_SECURITY.md) · revisión 8cc3c348
 - [apps/api/src/automation/inline-worker.service.ts](../../apps/api/src/automation/inline-worker.service.ts) · revisión 283f2a9f
 - [apps/web/app/api/commerce/members/\[\[...path\]\]/route.ts](../../apps/web/app/api/commerce/members/%5B%5B...path%5D%5D/route.ts) · revisión 115323e3
-- [README.md](../../README.md) · revisión 3b15319a
 - [scripts/release-security.mjs](../../scripts/release-security.mjs) · revisión 8997b29d
 <!-- /claude-city:context -->

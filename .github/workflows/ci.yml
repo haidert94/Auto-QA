@@ -112,31 +112,22 @@ jobs:
       - name: Migrar la base de pruebas
         run: npx prisma migrate deploy
       - name: Pruebas de API y Explorer
-        # Las suites e2e de navegador se ejecutan fuera de este workflow.
-        # Follow-up pendiente: añadir npm run test:project-detail aquí
-        # (requiere `npx playwright install chromium` y arreglar primero el
-        # test preexistente "Ejecutar suite (2)" en status=DRAFT; sin esos
-        # dos pasos el workflow queda rojo cada corrida).
-        run: |
-          npm run test:ai
-          node --test apps/api/test/code-health.test.cjs apps/api/test/automation-validation.test.cjs
-          npm run test:scenarios
-          npm run test:playwright-generator
-          npm run test:screenshot-storage
-          npm run test:url-guard
-          npm run test:icsp
-          npm run test:plans
-          npm run test:k6
-          npm run test:request-filter
-          npm run test:lighthouse
-          npm run test:session
-          npm run test:dsl-vocabulary
-          npm run test:spec-linter
-          npm run test:work-graph
-          npm run test:quality-configuration
-          npm run test:visual-diff
-          npm run test:ux-runner
-          npm run test:release-security
+        # test:ci compila API y Explorer una sola vez y ejecuta por glob todos
+        # los ficheros *.test.cjs|mjs de apps/*/test y scripts/. Un fichero de
+        # prueba nuevo entra en el CI sin tocar este workflow: esa es la razón
+        # de usar glob y no una lista. Los scripts test:* individuales siguen
+        # existiendo para correr un área concreta en local.
+        #
+        # Secuencial (--test-concurrency=1) a propósito: varias suites usan la
+        # misma base de pruebas y en paralelo se pisan al sembrar y limpiar.
+        #
+        # Las suites e2e quedan fuera porque necesitan servidor o navegador:
+        # son *.e2e.cjs y el glob no las recoge. Follow-up pendiente: añadir
+        # npm run test:project-detail (requiere `npx playwright install
+        # chromium` y arreglar primero el test preexistente "Ejecutar suite
+        # (2)" en status=DRAFT; sin esos dos pasos el workflow queda rojo cada
+        # corrida).
+        run: npm run test:ci
 
   sign-candidate:
     name: Firmar candidato web
