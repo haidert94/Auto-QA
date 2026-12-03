@@ -61,6 +61,7 @@ export type Usage = {
 export type Plan = {
   code: string; name: string; priceCop: number; maxProjects: number; maxRoles: number;
   parallelRuns: number; runAvailability: CapabilityAvailability; capabilities: PlanCapability[];
+  recommended: boolean;
 };
 
 export type OrgRole = 'OWNER' | 'ADMIN' | 'EDITOR' | 'VIEWER';

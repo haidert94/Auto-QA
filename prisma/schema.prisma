@@ -932,6 +932,12 @@ model Plan {
   historyDays   Int
   position      Int
   enabled       Boolean          @default(true)
+  // El plan que la pagina de precios destaca. Vive en el catalogo y no en el
+  // componente: cuando estaba fijado por codigo en plan-comparison.tsx, la
+  // migracion que renombro los planes lo dejo apuntando a 'pro', un codigo
+  // inexistente, y la pagina se quedo sin plan destacado y sin CTA primario
+  // durante semanas sin que fallara nada.
+  recommended   Boolean          @default(false)
   subscriptions Subscription[]
   capabilities  PlanCapability[]
 }

@@ -64,6 +64,16 @@ async function run() {
       [['Essentials', 'essentials'], ['Professional', 'professional'], ['Business', 'business'], ['Enterprise', 'enterprise']]) {
       assert.equal(await page.getByRole('link', { name: 'Elegir ' + name, exact: true }).getAttribute('href'), '/registro?plan=' + code);
     }
+    // Exactamente un plan destacado, y el que marque el catálogo. Es la
+    // comprobación que faltaba: mientras el destacado se decidía comparando
+    // plan.code con 'pro', un código retirado en esa misma migración, los tres
+    // contadores valían 0. La página de precios llevaba semanas sin plan
+    // destacado y sin botón primario, y ninguna prueba lo notaba.
+    const destacado = page.locator('.plan-card.plan-emphasis');
+    assert.equal(await destacado.count(), 1);
+    assert.equal((await destacado.getByRole('heading').innerText()).trim(), 'Professional');
+    assert.equal(await page.locator('.plan-grid a.button.primary').count(), 1);
+    assert.equal(await comparison.locator('th[data-recommended]').count(), 1);
     const faq = page.getByText('¿Cómo se calcula el IPA?', { exact: true });
     await faq.click();
     await page.getByText(/evalúa la autorización/).waitFor();

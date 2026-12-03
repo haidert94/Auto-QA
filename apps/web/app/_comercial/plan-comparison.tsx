@@ -49,7 +49,7 @@ export function PlanCards({ plans, accountOrigin }: { plans: Plan[]; accountOrig
       {plans.map(plan => {
         const browser = plan.capabilities.find(item => item.code === 'BROWSER_TESTS');
         return (
-          <article className={'plan-card' + (plan.code === 'pro' ? ' plan-emphasis' : '')} key={plan.code}>
+          <article className={'plan-card' + (plan.recommended ? ' plan-emphasis' : '')} key={plan.code}>
             <div className="plan-name"><h3>{plan.name}</h3></div>
             <p className="plan-price"><strong>{'$' + numeric.format(plan.priceCop)}</strong><span>COP/mes</span></p>
             <ul className="plan-capabilities">
@@ -69,7 +69,7 @@ export function PlanCards({ plans, accountOrigin }: { plans: Plan[]; accountOrig
               <div><dt>Minutos de navegador/mes</dt><dd>{browserLimitText(plan.code, browser)}</dd></div>
               <div><dt>Ejecuciones simultáneas</dt><dd>{plan.parallelRuns}</dd></div>
             </dl>
-            <Link className={'button ' + (plan.code === 'pro' ? 'primary' : 'outline')}
+            <Link className={'button ' + (plan.recommended ? 'primary' : 'outline')}
               href={accountOrigin + '/registro?plan=' + plan.code}>Elegir {plan.name}<ArrowRight size={16} aria-hidden="true"/></Link>
           </article>
         );
@@ -86,7 +86,8 @@ export function PlanComparison({ plans }: { plans: Plan[] }) {
       <summary><span>Comparar planes</span><ChevronDown size={18} aria-hidden="true"/></summary>
       <div className="table-scroll" tabIndex={0} role="region" aria-label="Comparación de planes">
         <table>
-          <thead><tr><th scope="col">Capacidad</th>{plans.map(plan => <th scope="col" key={plan.code} data-plan={plan.code}>{plan.name}</th>)}</tr></thead>
+          <thead><tr><th scope="col">Capacidad</th>{plans.map(plan => <th scope="col" key={plan.code} data-plan={plan.code}
+            data-recommended={plan.recommended ? '' : undefined}>{plan.name}</th>)}</tr></thead>
           <tbody>
             {capabilities.map(row => (
               <tr key={row.code}>
