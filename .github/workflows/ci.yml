@@ -157,13 +157,39 @@ jobs:
         # Secuencial (--test-concurrency=1) a propósito: varias suites usan la
         # misma base de pruebas y en paralelo se pisan al sembrar y limpiar.
         #
-        # Las suites e2e quedan fuera porque necesitan servidor o navegador:
-        # son *.e2e.cjs y el glob no las recoge. Follow-up pendiente: añadir
-        # npm run test:project-detail (requiere `npx playwright install
-        # chromium` y arreglar primero el test preexistente "Ejecutar suite
-        # (2)" en status=DRAFT; sin esos dos pasos el workflow queda rojo cada
-        # corrida).
+        # Las suites e2e quedan fuera del glob porque necesitan navegador:
+        # son *.e2e.cjs y corren en el paso siguiente, no aquí.
         run: npm run test:ci
+      # Las dos suites lanzan chromium.launch({ channel: 'chrome' }), es decir
+      # un Chrome real y no el Chromium que trae Playwright. Se instala
+      # explícitamente en lugar de confiar en el que venga en la imagen del
+      # runner, que puede cambiar sin aviso.
+      - name: Instalar Chrome
+        run: npx playwright install --with-deps chrome
+      # project-detail levanta Next contra una API simulada en proceso: no
+      # toca PostgreSQL ni Mailpit. commercial sí recorre el alta completa
+      # (registro, verificación por correo, pago simulado y primer proyecto)
+      # contra la API compilada y la base de este job, y borra al terminar la
+      # cuenta y la organización que crea.
+      #
+      # Se ejecutan los ficheros directamente y no los scripts test:* porque
+      # esos vuelven a compilar lo que test:ci acaba de compilar.
+      - name: Pruebas de navegador
+        env:
+          AUTOQA_UI_SCREENSHOT_DIR: ${{ runner.temp }}/capturas-ui
+        run: |
+          node apps/web/test/project-detail.e2e.cjs
+          node apps/web/test/commercial.e2e.cjs
+      # Las capturas solo sirven cuando algo falla, y un fallo que solo se
+      # reproduce en el runner es el caso en que más falta hacen.
+      - name: Guardar capturas si fallan
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: capturas-ui
+          path: ${{ runner.temp }}/capturas-ui
+          if-no-files-found: ignore
+          retention-days: 7
 
   sign-candidate:
     name: Firmar candidato web

@@ -37,9 +37,9 @@ Fuente de requisitos: [docs/REQUIREMENTS.md](../../docs/REQUIREMENTS.md) · revi
 > Consulta la fuente para ver todos los requisitos.
 
 ### Cambios recientes en archivos
+- [README.md](../../README.md) · revisión 0616f170
 - [docs/RELEASE_SECURITY.md](../../docs/RELEASE_SECURITY.md) · revisión 2c72af72
 - [scripts/test/release-security.test.mjs](../../scripts/test/release-security.test.mjs) · revisión 4b32043d
 - [scripts/release-security.mjs](../../scripts/release-security.mjs) · revisión 7a218239
 - [apps/api/src/projects/storage-state.ts](../../apps/api/src/projects/storage-state.ts) · revisión b56f9861
-- [apps/api/test/storage-state.test.cjs](../../apps/api/test/storage-state.test.cjs) · revisión f10ea7ff
 <!-- /claude-city:context -->
