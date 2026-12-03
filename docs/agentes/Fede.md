@@ -37,7 +37,7 @@ Fuente de requisitos: [docs/REQUIREMENTS.md](../../docs/REQUIREMENTS.md) · revi
 > Consulta la fuente para ver todos los requisitos.
 
 ### Cambios recientes en archivos
-- [README.md](../../README.md) · revisión 0616f170
+- [README.md](../../README.md) · revisión 28b77d63
 - [docs/RELEASE_SECURITY.md](../../docs/RELEASE_SECURITY.md) · revisión 2c72af72
 - [scripts/test/release-security.test.mjs](../../scripts/test/release-security.test.mjs) · revisión 4b32043d
 - [scripts/release-security.mjs](../../scripts/release-security.mjs) · revisión 7a218239
