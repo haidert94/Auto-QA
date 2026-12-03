@@ -33,12 +33,13 @@ Fuente de requisitos: [docs/REQUIREMENTS.md](../../docs/REQUIREMENTS.md) · revi
 > RF-09 Marcar ambigüedades, contradicciones y ausencia de resultados esperados; solicitar aclaraciones. No inventar criterios.
 > RF-10 Mantener trazabilidad requisito - escenario - prueba - ejecución - evidencia.
 > RF-11 Explorar exclusivamente objetivos autorizados, con límites de páginas, tiempo, concurrencia y tasa.
+> RF-12 Inventariar páginas, formularios, rutas y flujos observados por rol.
 > Consulta la fuente para ver todos los requisitos.
 
 ### Cambios recientes en archivos
+- [README.md](../../README.md) · revisión e25cd24c
+- [apps/web/app/api/commerce/members/\[\[...path\]\]/route.ts](../../apps/web/app/api/commerce/members/%5B%5B...path%5D%5D/route.ts) · revisión 115323e3
+- [apps/web/test/commerce-origin.test.cjs](../../apps/web/test/commerce-origin.test.cjs) · revisión 75870ce9
 - [prisma/schema.prisma](../../prisma/schema.prisma) · revisión 7fddd9be
 - [apps/api/test/schema-indexes.test.cjs](../../apps/api/test/schema-indexes.test.cjs) · revisión cde9f550
-- [prisma/migrations/20261203010000_index_names_prisma/migration.sql](../../prisma/migrations/20261203010000_index_names_prisma/migration.sql) · revisión 2f81bcbc
-- [prisma/migrations/20261203000000_hot_path_indexes/migration.sql](../../prisma/migrations/20261203000000_hot_path_indexes/migration.sql) · revisión 1e562d7f
-- [README.md](../../README.md) · revisión e1605cd7
 <!-- /claude-city:context -->

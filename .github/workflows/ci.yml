@@ -111,6 +111,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/autoqa_ci?schema=public
       AUTOQA_TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/autoqa_ci?schema=public
+      NEXT_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -140,12 +141,18 @@ jobs:
           done
           echo "::error::Mailpit no respondió en 60 s; las pruebas de commerce no pueden correr."
           exit 1
-      - name: Pruebas de API y Explorer
-        # test:ci compila API y Explorer una sola vez y ejecuta por glob todos
-        # los ficheros *.test.cjs|mjs de apps/*/test y scripts/. Un fichero de
-        # prueba nuevo entra en el CI sin tocar este workflow: esa es la razón
-        # de usar glob y no una lista. Los scripts test:* individuales siguen
-        # existiendo para correr un área concreta en local.
+      - name: Pruebas de API, Web y Explorer
+        # test:ci compila API, Explorer y Web una sola vez y ejecuta por glob
+        # todos los ficheros *.test.cjs|mjs de apps/*/test y scripts/. Un
+        # fichero de prueba nuevo entra en el CI sin tocar este workflow: esa
+        # es la razón de usar glob y no una lista. Los scripts test:*
+        # individuales siguen existiendo para correr un área concreta en local.
+        #
+        # La compilación de Web la necesita commerce-origin.test.cjs, que
+        # levanta el servidor real de Next para comprobar por HTTP que los
+        # handlers de /api/commerce/members rechazan las solicitudes de otro
+        # origen. Es la misma compilación que hace el job anterior, repetida
+        # aquí porque los jobs no comparten el árbol de trabajo.
         #
         # Secuencial (--test-concurrency=1) a propósito: varias suites usan la
         # misma base de pruebas y en paralelo se pisan al sembrar y limpiar.
