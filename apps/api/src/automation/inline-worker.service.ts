@@ -17,9 +17,10 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import type { PrismaClient } from '@prisma/client';
 import { AiRouter } from '../ai/ai-router';
 import { PrismaService } from '../prisma.service';
-// Runner copiado al workspace de api para que el tsc no mueva el rootDir al
-// common parent y rompa la ruta dist/app.js. Mantener sincronizado con
-// apps/explorer/src/automation-runner.ts (ver nota abajo).
+// La implementación del pipeline vive en el workspace de api para que tsc no
+// mueva el rootDir al common parent y rompa la ruta dist/app.js. No hay copia
+// que sincronizar: apps/explorer/src/automation-runner.ts solo la reexporta
+// para el worker externo.
 import { runAutomation, type AutomationClaim } from './pipeline-runner';
 
 const POLL_MS = 3000;

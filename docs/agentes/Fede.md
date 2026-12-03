@@ -20,16 +20,25 @@ Para subir cambios del repositorio, abre la revisión con [[Versionado]].
 <!-- claude-city:context -->
 ## Contexto del proyecto
 
-Fuente de requisitos: [docs/REQUIREMENTS.md](../../docs/REQUIREMENTS.md) · revisión 3af6cf4b
+Fuente de requisitos: [docs/REQUIREMENTS.md](../../docs/REQUIREMENTS.md) · revisión ad8b2fb4
 
+> RF-01 Registrar proyecto, URL HTTPS, entorno, propietario/tenant y autorización expresa.
+> RF-02 Definir dominios/rutas permitidos, módulos prioritarios, exclusiones y acciones prohibidas.
+> RF-03 Indicar aplicación pública/privada/SSO; configurar roles, matriz de permisos y cuentas de prueba por mecanismo seguro (no contraseñas en BD de proyectos).
+> RF-04 Declarar datos sintéticos/semillas, estrategia de limpieza, integraciones y entornos de prueba.
+> RF-05 Configurar navegador, frecuencia, límites y notificaciones.
+> RF-06 Permitir guardar borradores e identificar requisitos obligatorios para iniciar ejecución.
+> RF-07 Cargar PDF, DOCX, XLSX, CSV, TXT, Markdown, JSON, YAML y YML, incluidas especificaciones OpenAPI; más adelante conectar Jira/Azure DevOps.
+> RF-08 Extraer historias de usuario, requisitos, criterios de aceptación, reglas de negocio, referencias y versiones.
+> RF-09 Marcar ambigüedades, contradicciones y ausencia de resultados esperados; solicitar aclaraciones. No inventar criterios.
 > RF-10 Mantener trazabilidad requisito - escenario - prueba - ejecución - evidencia.
-> RF-15 Detectar cambios y regenerar solo pruebas afectadas; diferenciar fallos de producto, test, entorno y bloqueos.
-> RF-18 Mostrar requisitos no probados y escenarios bloqueados separadamente.
+> RF-11 Explorar exclusivamente objetivos autorizados, con límites de páginas, tiempo, concurrencia y tasa.
+> Consulta la fuente para ver todos los requisitos.
 
 ### Cambios recientes en archivos
-- [prisma/migrations/migration_lock.toml](../../prisma/migrations/migration_lock.toml) · revisión e0f30140
-- [README.md](../../README.md) · revisión 184e4b09
-- [apps/api/src/reports/reports.controller.ts](../../apps/api/src/reports/reports.controller.ts) · revisión c850b92b
-- [apps/api/src/reports/reports.service.ts](../../apps/api/src/reports/reports.service.ts) · revisión 1f7b12ae
-- [apps/web/app/_estilos/project-detail.css](../../apps/web/app/_estilos/project-detail.css) · revisión 2ea46236
+- [docs/RELEASE_SECURITY.md](../../docs/RELEASE_SECURITY.md) · revisión 8cc3c348
+- [apps/api/src/automation/inline-worker.service.ts](../../apps/api/src/automation/inline-worker.service.ts) · revisión 283f2a9f
+- [apps/web/app/api/commerce/members/\[\[...path\]\]/route.ts](../../apps/web/app/api/commerce/members/%5B%5B...path%5D%5D/route.ts) · revisión 115323e3
+- [README.md](../../README.md) · revisión 3b15319a
+- [scripts/release-security.mjs](../../scripts/release-security.mjs) · revisión 8997b29d
 <!-- /claude-city:context -->

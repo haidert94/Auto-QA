@@ -1,5 +1,7 @@
 # AutoQA
 
+El ciclo de preparación y publicación Web con Claude City, sus controles de seguridad y el contrato del paquete aprobado están en [Seguridad de publicación](docs/RELEASE_SECURITY.md).
+
 Desde el detalle de un proyecto, **Exportar grafo** descarga un JSON con requisitos, escenarios, rutas observadas y resultados guardados para abrirlos en **Grafo del equipo → Importar grafo de AutoQA** de Claude City. La exportación usa el acceso del proyecto y conserva hasta 64 registros de cada tipo. Las rutas se exportan como rutas relativas al sitio, sin host, consulta ni fragmento.
 
 Claude City actualiza la sección **Contexto del proyecto** de las fichas de agentes a partir de los [requisitos del repositorio](docs/REQUIREMENTS.md) y de los cambios en sus módulos. La [configuración por área](.claude-city/context.json) indica qué requisitos usa cada equipo. Con el conector local abierto, las fichas se actualizan en segundo plano y se pueden incluir en la siguiente revisión de Versionado.

@@ -1,0 +1,172 @@
+name: Seguridad de publicación
+
+on:
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        type: string
+        required: true
+      approved_channel:
+        type: string
+        required: true
+      approved_candidate_id:
+        type: string
+        required: true
+      approved_candidate_digest:
+        type: string
+        required: true
+      approved_candidate_run:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  command:
+    name: Confirmar commit y canal
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      APPROVED_SHA: ${{ inputs.approved_sha }}
+      APPROVED_CHANNEL: ${{ inputs.approved_channel }}
+    steps:
+      - run: test "$GITHUB_SHA" = "$APPROVED_SHA" && test "$APPROVED_CHANNEL" = web
+
+  dependencies:
+    name: Dependencias y catálogo KEV
+    needs: command
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Evaluar auditoría de dependencias
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=0
+          npm audit --omit=dev --audit-level=high --json > "$RUNNER_TEMP/npm-audit.json" 2> "$RUNNER_TEMP/npm-audit.log" || status=$?
+          test "$status" -le 1
+          curl --fail --silent --show-error --max-time 25 \
+            https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json \
+            --output "$RUNNER_TEMP/kev.json"
+          node scripts/release-security.mjs npm "$RUNNER_TEMP/npm-audit.json" "$RUNNER_TEMP/kev.json"
+          test "$status" -eq 0
+
+  codeql:
+    name: Código fuente
+    needs: command
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/codeql.yml
+    with:
+      enforce_release: true
+
+  web-controls:
+    name: Controles Web
+    needs: command
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci?schema=public
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run db:generate
+      - run: npm run test:roles
+      - run: node --test apps/api/test/url-guard.test.cjs
+      - run: npm run test:request-filter
+
+  candidate:
+    name: Secretos, procedencia y SBOM
+    needs: command
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    outputs:
+      package_sha256: ${{ steps.candidate.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Verificar candidato exacto
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          APPROVED_CHANNEL: ${{ inputs.approved_channel }}
+          APPROVED_CANDIDATE_ID: ${{ inputs.approved_candidate_id }}
+          APPROVED_CANDIDATE_DIGEST: ${{ inputs.approved_candidate_digest }}
+          APPROVED_CANDIDATE_RUN: ${{ inputs.approved_candidate_run }}
+        run: |
+          bash scripts/verify-release-package.sh candidate "$RUNNER_TEMP/release-package.tgz"
+          sha="$(sha256sum "$RUNNER_TEMP/release-package.tgz" | cut -d ' ' -f 1)"
+          printf 'sha256=%s\n' "$sha" >> "$GITHUB_OUTPUT"
+          tar -xOzf "$RUNNER_TEMP/release-package.tgz" sbom.cdx.json > "$RUNNER_TEMP/sbom.cdx.json"
+          node scripts/release-security.mjs sbom "$RUNNER_TEMP/sbom.cdx.json"
+      - name: Detectar secretos en código y paquete
+        run: |
+          export GOBIN="$RUNNER_TEMP/security-bin"
+          go install github.com/zricethezav/gitleaks/v8@v8.28.0
+          git archive --format=tar "$GITHUB_SHA" > "$RUNNER_TEMP/source.tar"
+          for archive in "$RUNNER_TEMP/source.tar" "$RUNNER_TEMP/release-package.tgz"; do
+            if ! "$GOBIN/gitleaks" dir --max-archive-depth=2 --redact=100 --no-banner "$archive" > /dev/null 2>&1; then
+              echo "::error::El escaneo de secretos requiere revisión antes de publicar."
+              exit 1
+            fi
+          done
+
+  sign-evidence:
+    name: Aprobar evidencia de Seguridad
+    needs: [dependencies, codeql, web-controls, candidate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Generar informe verificable
+        env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          APPROVED_CHANNEL: ${{ inputs.approved_channel }}
+          APPROVED_CANDIDATE_ID: ${{ inputs.approved_candidate_id }}
+          APPROVED_CANDIDATE_DIGEST: ${{ inputs.approved_candidate_digest }}
+          APPROVED_CANDIDATE_RUN: ${{ inputs.approved_candidate_run }}
+          PACKAGE_SHA256: ${{ needs.candidate.outputs.package_sha256 }}
+          DEPENDENCIES: ${{ needs.dependencies.result }}
+          CODEQL: ${{ needs.codeql.result }}
+          WEB_CONTROLS: ${{ needs.web-controls.result }}
+          CANDIDATE: ${{ needs.candidate.result }}
+        run: |
+          node scripts/release-security.mjs evidence "$PACKAGE_SHA256" "$RUNNER_TEMP/release-evidence.json" \
+            "$DEPENDENCIES" "$CODEQL" "$WEB_CONTROLS" "$CANDIDATE"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release-evidence.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-security-evidence
+          path: ${{ runner.temp }}/release-evidence.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 2

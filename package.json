@@ -1,5 +1,6 @@
 {
   "name": "autoqa",
+  "version": "0.1.0",
   "private": true,
   "main": "server.js",
   "scripts": {
@@ -50,6 +51,12 @@
     "test:request-filter": "npm --workspace apps/explorer run build && node --test apps/explorer/test/request-filter.test.cjs",
     "test:session": "npm --workspace apps/api run build && node --test apps/api/test/element-inventory.test.cjs apps/api/test/storage-state.test.cjs apps/api/test/storage-state-roundtrip.test.cjs",
     "test:dsl-vocabulary": "npm --workspace apps/api run build && node --test apps/api/test/upload-fixtures.test.cjs apps/api/test/multi-tab.test.cjs apps/api/test/step-dsl.test.cjs",
+    "test:spec-linter": "npm --workspace apps/api run build && node --test apps/api/test/spec-linter.test.cjs",
+    "test:work-graph": "npm --workspace apps/api run build && node --test apps/api/test/work-graph.test.cjs",
+    "test:quality-configuration": "npm --workspace apps/api run build && node --test apps/api/test/quality-configuration.test.cjs",
+    "test:visual-diff": "npm --workspace apps/api run build && node --test apps/api/test/visual-diff-hook.test.cjs",
+    "test:ux-runner": "npm --workspace apps/explorer run build && node --test apps/explorer/test/ux-runner.test.cjs",
+    "test:release-security": "node --test scripts/test/release-security.test.mjs",
     "test:medicion": "npm --workspace apps/api run build && node --test scripts/medicion/test/medicion.test.cjs",
     "medicion:diagnostico": "node scripts/medicion/exp2-diagnostico.cjs",
     "medicion:flakiness": "node scripts/medicion/exp2-flakiness.cjs",

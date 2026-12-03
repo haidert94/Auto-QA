@@ -11,6 +11,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   typecheck-and-build:
     name: Typecheck y build
@@ -23,8 +26,10 @@ jobs:
       DATABASE_URL: postgresql://ci:ci@localhost:5432/ci?schema=public
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -49,6 +54,25 @@ jobs:
       - name: Build apps/web
         working-directory: apps/web
         run: npm run build
+      - name: Empaquetar la compilación de Web y API
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          npm sbom --package-lock-only --omit=dev --sbom-format=cyclonedx > "$RUNNER_TEMP/sbom.cdx.json"
+          payload=(server.js package.json package-lock.json prisma scripts/prisma-migrate-deploy.cjs
+            apps/api/package.json apps/api/dist apps/web/package.json apps/web/next.config.ts apps/web/.next
+            apps/explorer/package.json)
+          if [[ -d apps/web/public ]]; then payload+=(apps/web/public); fi
+          tar -czf "$RUNNER_TEMP/release-package.tgz" \
+            --exclude=apps/web/.next/cache "${payload[@]}" -C "$RUNNER_TEMP" sbom.cdx.json
+      - name: Transferir paquete al job de firma
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: autoqa-build-output
+          path: ${{ runner.temp }}/release-package.tgz
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 2
 
   unit-tests:
     name: Pruebas unitarias e integración
@@ -74,8 +98,10 @@ jobs:
       DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/autoqa_ci?schema=public
       AUTOQA_TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/autoqa_ci?schema=public
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -105,3 +131,35 @@ jobs:
           npm run test:lighthouse
           npm run test:session
           npm run test:dsl-vocabulary
+          npm run test:spec-linter
+          npm run test:work-graph
+          npm run test:quality-configuration
+          npm run test:visual-diff
+          npm run test:ux-runner
+          npm run test:release-security
+
+  sign-candidate:
+    name: Firmar candidato web
+    if: github.event_name == 'workflow_dispatch'
+    needs: [typecheck-and-build, unit-tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: autoqa-build-output
+          path: ${{ runner.temp }}/candidate
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/candidate/release-package.tgz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-candidate
+          path: ${{ runner.temp }}/candidate/release-package.tgz
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 2
