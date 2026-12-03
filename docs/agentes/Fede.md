@@ -31,15 +31,12 @@ Fuente de requisitos: [docs/REQUIREMENTS.md](../../docs/REQUIREMENTS.md) · revi
 > RF-07 Cargar PDF, DOCX, XLSX, CSV, TXT, Markdown, JSON, YAML y YML, incluidas especificaciones OpenAPI; más adelante conectar Jira/Azure DevOps.
 > RF-08 Extraer historias de usuario, requisitos, criterios de aceptación, reglas de negocio, referencias y versiones.
 > RF-09 Marcar ambigüedades, contradicciones y ausencia de resultados esperados; solicitar aclaraciones. No inventar criterios.
-> RF-10 Mantener trazabilidad requisito - escenario - prueba - ejecución - evidencia.
-> RF-11 Explorar exclusivamente objetivos autorizados, con límites de páginas, tiempo, concurrencia y tasa.
-> RF-12 Inventariar páginas, formularios, rutas y flujos observados por rol.
 > Consulta la fuente para ver todos los requisitos.
 
 ### Cambios recientes en archivos
+- [apps/web/app/api/projects/\[projectId\]/data-fixtures/import-openapi/route.ts](../../apps/web/app/api/projects/%5BprojectId%5D/data-fixtures/import-openapi/route.ts) · revisión b801c737
+- [apps/web/app/api/projects/\[projectId\]/environments/\[environmentId\]/storage-state/route.ts](../../apps/web/app/api/projects/%5BprojectId%5D/environments/%5BenvironmentId%5D/storage-state/route.ts) · revisión de961371
+- [apps/web/test/api-proxy-routes.test.cjs](../../apps/web/test/api-proxy-routes.test.cjs) · revisión e4bc04a0
 - [README.md](../../README.md) · revisión e25cd24c
 - [apps/web/app/api/commerce/members/\[\[...path\]\]/route.ts](../../apps/web/app/api/commerce/members/%5B%5B...path%5D%5D/route.ts) · revisión 115323e3
-- [apps/web/test/commerce-origin.test.cjs](../../apps/web/test/commerce-origin.test.cjs) · revisión 75870ce9
-- [prisma/schema.prisma](../../prisma/schema.prisma) · revisión 7fddd9be
-- [apps/api/test/schema-indexes.test.cjs](../../apps/api/test/schema-indexes.test.cjs) · revisión cde9f550
 <!-- /claude-city:context -->
