@@ -11,6 +11,17 @@ updates:
       timezone: America/Bogota
     open-pull-requests-limit: 5
     labels: [dependencies]
+    # TypeScript 7 es el port a Go: el paquete npm exporta solo `version` y
+    # `versionMajorMinor`, sin la API programática del compilador. Eso rompe
+    # a quien hace require('typescript') y usa ts.*, que aquí son dos:
+    # Next (transpila apps/web/next.config.ts y llama a ts.sys.fileExists,
+    # undefined bajo TS7) y @nestjs/cli (compila apps/api con nest build).
+    # Comprobado en el runner al rebasar el PR #23 sobre main. No es algo que
+    # se arregle en este repo. Quitar este ignore cuando Next.js y
+    # @nestjs/cli publiquen soporte para la API nueva.
+    ignore:
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
     groups:
       production-minor-patch:
         dependency-type: production
