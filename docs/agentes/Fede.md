@@ -36,9 +36,9 @@ Fuente de requisitos: [docs/REQUIREMENTS.md](../../docs/REQUIREMENTS.md) · revi
 > Consulta la fuente para ver todos los requisitos.
 
 ### Cambios recientes en archivos
+- [prisma/schema.prisma](../../prisma/schema.prisma) · revisión 7fddd9be
+- [apps/api/test/schema-indexes.test.cjs](../../apps/api/test/schema-indexes.test.cjs) · revisión cde9f550
+- [prisma/migrations/20261203010000_index_names_prisma/migration.sql](../../prisma/migrations/20261203010000_index_names_prisma/migration.sql) · revisión 2f81bcbc
 - [prisma/migrations/20261203000000_hot_path_indexes/migration.sql](../../prisma/migrations/20261203000000_hot_path_indexes/migration.sql) · revisión 1e562d7f
-- [prisma/schema.prisma](../../prisma/schema.prisma) · revisión 61ac0c87
 - [README.md](../../README.md) · revisión e1605cd7
-- [apps/api/src/data-fixtures/openapi-import.ts](../../apps/api/src/data-fixtures/openapi-import.ts) · revisión 0dab3b1b
-- [apps/api/test/openapi-import.test.cjs](../../apps/api/test/openapi-import.test.cjs) · revisión 6e31dccb
 <!-- /claude-city:context -->

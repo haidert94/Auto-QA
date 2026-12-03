@@ -445,6 +445,13 @@ model TestScenario {
 // índices parciales, así que NO figuran como @@unique aquí: el Prisma Client no
 // conoce esa clave (no se puede hacer upsert por ella; usar findFirst +
 // create/update). La integridad la garantiza la BD, no el schema.
+// CUIDADO al regenerar migraciones de este modelo. La unicidad de
+// (scenarioId, environmentId) la imponen dos índices únicos PARCIALES creados
+// en 20261201040000_scenario_visual_baseline, porque PostgreSQL trata los NULL
+// como distintos y un @@unique normal dejaría pasar varios baselines sin
+// entorno para el mismo escenario. Prisma no sabe expresar la cláusula WHERE,
+// así que no están declarados aquí y `prisma migrate dev` propondrá borrarlos:
+// no aceptes ese DROP. apps/api/test/schema-indexes.test.cjs lo vigila.
 model ScenarioVisualBaseline {
   id            String       @id @default(uuid())
   scenarioId    String
