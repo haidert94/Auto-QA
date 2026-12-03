@@ -216,6 +216,8 @@ model Environment {
   visualBaselines        ScenarioVisualBaseline[]
   dataFixtures           DataFixture[]
   createdAt              DateTime         @default(now())
+
+  @@index([projectId])
 }
 
 model TestRole {
@@ -343,6 +345,7 @@ model Requirement {
   sources            RequirementTraceability[]
 
   @@index([analysisId])
+  @@index([projectId])
 }
 
 model AcceptanceCriterion {
@@ -553,6 +556,9 @@ model TestResult {
   createdAt    DateTime     @default(now())
 
   @@index([scenarioId, createdAt])
+  // El detalle de una ejecución carga sus resultados por runId, y la FK es
+  // ON DELETE CASCADE: sin índice, borrar un TestRun recorre la tabla entera.
+  @@index([runId])
 }
 
 // Pipeline "Automatizar proyecto": orquesta la cadena de agentes IA
