@@ -126,7 +126,12 @@ async function run() {
     await page.getByLabel('Nombre de la aplicación').fill('Aplicación E2E');
     await page.getByRole('button', { name: 'Guardar borrador' }).click();
     await page.waitForURL(/\/projects\/[0-9a-f-]{36}#datos$/);
-    await page.getByRole('heading', { name: 'Aplicación E2E' }).waitFor();
+    // Acotado al panel: el nombre del proyecto se pinta en dos h1, el de la
+    // cabecera y el de project-form.tsx, así que sin acotar son dos elementos
+    // y Playwright aborta. Importa el del panel Datos, que es donde aterriza
+    // la URL. Mismo descuido que el botón "Todas" de project-detail.e2e.
+    await page.getByRole('tabpanel', { name: 'Datos' })
+      .getByRole('heading', { name: 'Aplicación E2E' }).waitFor();
     console.log('E2E correcto: portada móvil y escritorio, plan, registro, verificación, pago simulado y primer proyecto.');
   } finally {
     await browser?.close();
