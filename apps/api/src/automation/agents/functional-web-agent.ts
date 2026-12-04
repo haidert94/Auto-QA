@@ -26,8 +26,14 @@ export async function runFunctionalWebAgent(ctx: AgentContext, deps: AgentDeps, 
       '- fill: <selector css>   (+ "data": valor a escribir)',
       '- fill-label: <etiqueta del campo>   (+ "data": valor a escribir; preferido sobre fill cuando el campo tiene una etiqueta visible)',
       '- press: <tecla>',
+      '- check: <selector css>   (marcar una casilla)',
+      '- uncheck: <selector css>   (desmarcar una casilla)',
       '- expect-text: <texto visible>',
       '- expect-url: <ruta exacta>',
+      '- expect-visible: <selector css>   (el elemento esta a la vista; sirve para estados de carga, listas que crecen al desplazarse y lo que aparece tras una interaccion)',
+      '- expect-hidden: <selector css>   (el elemento ya no esta; el par natural del anterior, por ejemplo un indicador de carga que desaparece)',
+      '- expect-checked: <selector css>',
+      '- expect-http-ok: <ruta>   (la ruta responde 2xx; util para descargas y recursos que no se abren en el navegador)',
       '- hover: <selector css>   (para revelar tooltips, menús desplegables, estados hover)',
       '- hover-text: <texto exacto visible>   (variante accesible)',
       '- scroll-into-view: <selector css>   (lleva el elemento al viewport antes de interactuar; útil en listas largas o tablas con scroll virtual)',
@@ -95,7 +101,10 @@ export async function runFunctionalWebAgent(ctx: AgentContext, deps: AgentDeps, 
       });
     if (!normalized.length) { errors.push('scenario-' + index + '-sin-pasos'); continue; }
     const manual = s.mode === 'manual';
-    if (!allowMixed && manual !== onlyManual) continue;
+    if (!allowMixed && manual !== onlyManual) {
+      errors.push('scenario-' + index + '-solo-manual');
+      continue;
+    }
     const expectedResult = typeof s.expectedResult === 'string' ? s.expectedResult.slice(0, 2000) : null;
     if (manual && !expectedResult?.trim()) { errors.push('scenario-' + index + '-sin-resultado-esperado'); continue; }
     const hasAssertion = manual ? normalized.some(step => step.expected?.trim()) : hasPlaywrightAssertion(normalized);
