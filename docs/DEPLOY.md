@@ -92,13 +92,55 @@ Esa cadena de 64 hex chars va a `AUTOQA_SECRET_KEY` en hPanel → Node.js → Va
 
 **Implicaciones de pérdida**: si la clave se pierde o se rota sin migrar los cipherblobs, todas las contraseñas guardadas quedan irrecuperables. El wizard vuelve a mostrar los campos vacíos con `hasCredentials: false` y el cliente tiene que volver a tipearlas. No hay flujo de recuperación; es una decisión de diseño, no un bug.
 
-**Rotación segura**:
-1. Genera `AUTOQA_SECRET_KEY_NEW` paralela.
-2. Script ad-hoc: para cada `Environment.credentialCipher`, descifrar con la vieja, cifrar con la nueva, actualizar.
-3. Reemplazar `AUTOQA_SECRET_KEY` con la nueva en hPanel.
-4. Rebuild.
+**Rotación segura**: la hace `scripts/rotate-secret-key.cjs`. Recifra los dos únicos
+campos cifrados con esta clave (`Environment.credentialCipher` y
+`Environment.storageStateCipher`). Por defecto es un ensayo: no escribe nada sin
+`--apply`, y con `--apply` pide confirmación escrita nombrando la base.
 
-Ese script aún no existe; cuando se vaya a rotar por primera vez hay que escribirlo (es un for-loop sobre `prisma.environment.findMany` + `secretCipher.decrypt` + nuevo cipher + `update`).
+El script **no lee `.env`**: `DATABASE_URL` y las dos claves tienen que venir del
+entorno. Es a propósito, para que no se conecte por accidente a la base que tengas
+configurada en local. Si lo corres desde tu máquina, exporta `DATABASE_URL`
+apuntando a la base que vas a rotar y confirma el nombre que imprime.
+
+```bash
+# 1. Genera la clave nueva.
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+
+# 2. Ensayo. Dice cuántos blobs recifraría y si alguno es ilegible.
+AUTOQA_SECRET_KEY=<vieja> AUTOQA_SECRET_KEY_NEW=<nueva> \
+  node scripts/rotate-secret-key.cjs
+
+# 3. Para la API y el worker. Desde aquí empieza la ventana de indisponibilidad.
+# 4. Aplica.
+AUTOQA_SECRET_KEY=<vieja> AUTOQA_SECRET_KEY_NEW=<nueva> \
+  node scripts/rotate-secret-key.cjs --apply
+```
+
+5. Reemplaza `AUTOQA_SECRET_KEY` por la nueva **en los dos sitios a la vez**: hPanel
+   → Node.js → Variables de entorno, y `/etc/autoqa/explorer.env` del worker. Si
+   quedan distintas, el worker no revienta: registra `sesión reusable ignorada` y
+   corre los escenarios sin sesión, así que las pruebas fallan como si la aplicación
+   del cliente estuviera rota. Ver [EXPLORER_DEPLOY.md](EXPLORER_DEPLOY.md).
+6. Rebuild, arranca, y comprueba el worker con `scripts/explorer-preflight.cjs`.
+
+Entre el paso 3 y el 5 hay una **ventana en la que la API no puede leer esas
+credenciales**: ya están recifradas y todavía corre con la clave vieja. Por eso el
+paso 3 para los procesos en vez de dejarlos sirviendo errores.
+
+El script es **reanudable**: para cada blob prueba la clave vieja y, si no abre,
+prueba la nueva; si abre con la nueva, esa fila ya estaba rotada y la salta. Si una
+corrida muere a mitad, basta volver a lanzarla, y lanzarla dos veces no cifra dos
+veces. Escribe por lotes en transacción, así que ningún lote queda a medias.
+
+Antes de escribir cada blob verifica que el recifrado se vuelve a descifrar y
+coincide con el original; si no coincide, no lo escribe y lo reporta como ilegible.
+Un blob **ilegible** (no abre con ninguna de las dos claves) se deja intacto y se
+lista: suele venir de una clave anterior ya perdida, y según lo de arriba no hay
+recuperación — el cliente tendrá que volver a capturar esa credencial.
+
+El script no imprime material de clave, ni contraseñas, ni sesiones, y nombra la
+base sin su usuario ni su contraseña, para que su salida se pueda pegar en un
+ticket. `scripts/test/rotate-secret-key.test.cjs` lo comprueba.
 
 **Borrado de credenciales por el cliente**: el detalle de proyecto tiene un botón "Borrar credencial guardada" dentro del fieldset "Credenciales de la cuenta de prueba". Marca `credentials: null` en el payload; el service borra `credentialUser` y `credentialCipher` al guardar.
 
