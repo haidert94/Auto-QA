@@ -6,6 +6,7 @@ import type { PrismaClient } from '@prisma/client';
 import type { AiResponse } from '../../ai/ai-provider';
 import type { AiRouter, AiRouterRequest } from '../../ai/ai-router';
 import { MANUAL_SCENARIO_TAG } from '../../scenarios/scenario-tags';
+import type { ExecutabilityVerdict } from '../executability-routing';
 import type { ReviewResult } from '../review-prompt';
 import type { GeneratedCase } from '../generated-cases';
 
@@ -25,6 +26,10 @@ export type AgentContext = {
   requirements?: Array<{
     id: string; externalKey?: string | null; module?: string | null; title: string; criteria: Array<{ text: string }>;
     scenarios?: Array<{ tags: string[] }>; documentVersionIds?: string[]; covered?: boolean;
+    // Juicio del analisis documental sobre si AutoQA sabe ejecutar el
+    // requisito. Ausente o null = el analisis no opino (ver
+    // executability-routing), y entonces se trata como automatizable.
+    executability?: ExecutabilityVerdict | null; executabilityReason?: string | null;
   }>;
   // Texto ya condensado por buildElementInventoryContext(), listo para
   // pegar en el prompt. Vacío si no hay una exploración COMPLETED del

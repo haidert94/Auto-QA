@@ -2,7 +2,7 @@
 
 import { createPortal } from 'react-dom';
 import { ArrowRight, Plus } from 'lucide-react';
-import type { GenerationIssue, GenerationSummary, MissingGenerationRequirement } from '../../../../../api/src/automation/generation-result';
+import type { GenerationIssue, GenerationSummary, MissingGenerationRequirement, NotExecutableRequirement } from '../../../../../api/src/automation/generation-result';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 
 import type { RequirementOption, ScenarioListItem } from './scenario-card';
@@ -39,6 +39,15 @@ const generationIssues: Record<GenerationIssue, string> = {
   'manual-only': 'Solo salieron casos manuales y este proyecto no tiene seleccionados los casos manuales.',
   'agent-error': 'El agente no pudo producir casos válidos.',
   'coverage-changed': 'La prueba asociada cambió mientras se generaba el lote.'
+};
+
+// Estos no son fallos. El análisis documental ya había concluido que AutoQA
+// no sabe ejecutar el requisito, así que no entró en la generación y no
+// descartó el lote. Se muestran aparte y sin tono de error para que el
+// usuario sepa qué quedó fuera y por qué.
+const notExecutableReasons: Record<NotExecutableRequirement['reason'], string> = {
+  'unsupported': 'El análisis no encontró forma de comprobarlo con las acciones que AutoQA sabe ejecutar.',
+  'manual-not-available': 'Requiere una persona y este proyecto no genera casos manuales para este requisito.',
 };
 
 function generationOutcomeDetails(generation: GenerationSummary | undefined, onlyFailingTypes: boolean) {
@@ -102,6 +111,7 @@ export function ScenariosPanel({ project, role }: { project: Project; role?: Org
   const [generating, setGenerating] = useState(false);
   const [generateNotice, setGenerateNotice] = useState('');
   const [missingCoverage, setMissingCoverage] = useState<MissingGenerationRequirement[]>([]);
+  const [notExecutable, setNotExecutable] = useState<NotExecutableRequirement[]>([]);
   const deletionDisabled = busy || generating || !!listError || !!runner?.suiteRunning || !!runner?.stopping;
 
   const total = items === null ? null : items.length + qualityItems.length;
@@ -231,6 +241,7 @@ export function ScenariosPanel({ project, role }: { project: Project; role?: Org
       const reference = 'Referencia de generación ' + done.id.slice(0, 8) + '.';
       const generation = done.result?.generation;
       const missing = generation?.coverage?.missing ?? [];
+      setNotExecutable(generation?.coverage?.notExecutable ?? []);
       const incomplete = done.errorCode === 'generation-incomplete' || done.errorCode === 'generation-coverage-changed';
       const details = generationOutcomeDetails(generation, incomplete);
       if (missing.length || incomplete || done.errorCode === 'generation-empty'
@@ -249,10 +260,16 @@ export function ScenariosPanel({ project, role }: { project: Project; role?: Org
       } else if (generation && generation.totalCreated > 0) {
         const count = generation.totalCreated;
         const saved = count === 1 ? 'Se guardó 1 escenario.' : 'Se guardaron ' + count + ' escenarios.';
-        const covered = generation.coverage?.total;
+        // El total es el universo del alcance; lo inejecutable no se verificó
+        // ni se intentó, asi que no se cuenta como cobertura.
+        const covered = generation.coverage
+          ? generation.coverage.total - (generation.coverage.notExecutable?.length ?? 0) : undefined;
         setGenerateNotice([saved, covered ? 'Cobertura verificada para ' + covered + ' historias o requisitos del alcance.' : '', details, details ? reference : ''].filter(Boolean).join(' '));
       } else if (generation?.coverage?.total) {
-        setGenerateNotice('Las historias y requisitos del alcance ya tienen una prueba asociada.');
+        const outOfScope = generation.coverage.notExecutable?.length ?? 0;
+        setGenerateNotice(outOfScope >= generation.coverage.total
+          ? 'No se generó ningún caso: el análisis concluyó que AutoQA no sabe ejecutar ninguno de los requisitos del alcance.'
+          : 'Las historias y requisitos del alcance ya tienen una prueba asociada.');
       } else {
         setGenerateNotice('El proceso terminó sin informar cuántos escenarios se guardaron. ' + reference);
       }
@@ -421,6 +438,15 @@ export function ScenariosPanel({ project, role }: { project: Project; role?: Org
         </li>)}</ul>
       </details>}
     </div>}
+    {notExecutable.length > 0 && <details className="scenario-message">
+      <summary>Ver requisitos fuera del alcance automatizable ({notExecutable.length})</summary>
+      <p className="muted">El análisis documental concluyó que AutoQA no sabe ejecutar estos requisitos, así que no se generaron casos para ellos. El resto del lote no se vio afectado.</p>
+      <ul>{notExecutable.map(item => <li key={item.id}>
+        {item.externalKey && <strong>{item.externalKey} · </strong>}{item.title}
+        {' · '}{notExecutableReasons[item.reason]}
+        {item.detail && <><br /><small className="muted">{item.detail}</small></>}
+      </li>)}</ul>
+    </details>}
     {listError ? <div className="scenario-message" role="alert"><p className="error">{listError}</p>
       <button type="button" className="secondary" onClick={() => void load()}>Reintentar escenarios</button></div>
       : items === null ? <p className="scenario-message muted" role="status">Cargando escenarios…</p>
