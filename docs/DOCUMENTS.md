@@ -34,6 +34,10 @@ La clave autoriza el acceso documental de la instalación local. Cada consulta y
 
 El almacenamiento predeterminado es `.autoqa/documents` en la raíz del proyecto, excluido de Git. Puedes elegir un directorio privado con `AUTOQA_DOCUMENTS_DIR`, preferiblemente una ruta absoluta. Haz respaldo de la base y los archivos a la vez para conservar la relación entre versiones y blobs. Usa archivos sintéticos para probar la carga y el borrado.
 
+Con `AUTOQA_DOCUMENTS_BACKEND=s3` los blobs van a un bucket S3-compatible en lugar del disco, usando las credenciales `AUTOQA_S3_*` que comparte con las capturas de exploración. Es un interruptor aparte de `AUTOQA_EXPLORATIONS_BACKEND`: cada cosa puede vivir donde convenga, porque las capturas las escribe el worker y los documentos la API. Los objetos se guardan bajo el espacio `documents/` del bucket, y el resto de la clave es el mismo identificador de 32 hex que en disco. Ese espacio importa: las capturas usan el mismo formato de clave, y sin él un documento y una captura podrían apuntar al mismo objeto al reutilizar el bucket.
+
+Los dos backends cumplen el mismo contrato, y `apps/api/test/document-storage.test.cjs` lo comprueba sobre ambos: `put` no sobrescribe una clave que ya exista, `remove` no falla si el objeto ya no está, y `get` **rechaza la promesa** (nunca lanza de forma síncrona) tanto si el documento falta como si la clave no es válida. El cambio de backend no exige tocar la base: las claves almacenadas siguen siendo válidas, pero los blobs no se copian solos.
+
 ## Contrato HTTP
 
 Base de las rutas `/api/projects/:projectId/documents`.

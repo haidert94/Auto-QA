@@ -123,7 +123,7 @@ Para rotar el token: genéralo con `node -e "console.log(require('crypto').rando
 ## Lo que no está desplegado
 
 - **Worker Explorer** (`apps/explorer`). Necesita Playwright/Chromium, Lighthouse y k6; no cabe en el hosting compartido. Debe correr en una VPS apuntando a la misma `DATABASE_URL`. Sin esto no se ejecutan runs reales. Ver [EXPLORER_DEPLOY.md](EXPLORER_DEPLOY.md).
-- **Almacenamiento persistente de documentos** (`AUTOQA_DOCUMENTS_DIR`). No está confirmado que Hostinger preserve ese directorio entre deploys; evaluar S3 (`@aws-sdk/client-s3` ya está en dependencies) para producción.
+- **Almacenamiento de documentos en S3: implementado, pendiente de configurar.** El backend se elige con `AUTOQA_DOCUMENTS_BACKEND` (`local` por defecto, `s3`), reutiliza las credenciales `AUTOQA_S3_*` y guarda bajo el espacio `documents/` del bucket. Mientras siga en `local`, los documentos viven en `AUTOQA_DOCUMENTS_DIR` y **no está confirmado que Hostinger preserve ese directorio entre deploys**, así que un redespliegue puede dejar registros en la base apuntando a blobs que ya no existen. Para activarlo: poner `AUTOQA_DOCUMENTS_BACKEND=s3` en hPanel con las `AUTOQA_S3_*` ya rellenas. Los documentos que estuvieran en disco **no se migran solos**; hay que copiarlos al bucket bajo `documents/` conservando el nombre del fichero, que es la clave.
 - **Pasarela de pago real.** El botón de contratación solo funciona en modo sandbox local; en producción se activa con `/admin/activar`.
 
 ## Operaciones y diagnóstico
