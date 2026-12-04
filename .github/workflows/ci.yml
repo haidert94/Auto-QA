@@ -58,7 +58,10 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: |
           npm sbom --package-lock-only --omit=dev --sbom-format=cyclonedx > "$RUNNER_TEMP/sbom.cdx.json"
+          # server.js requiere scripts/observability.cjs en arranque: si falta
+          # en el paquete, el proceso muere con MODULE_NOT_FOUND al desplegar.
           payload=(server.js package.json package-lock.json prisma scripts/prisma-migrate-deploy.cjs
+            scripts/observability.cjs
             apps/api/package.json apps/api/dist apps/web/package.json apps/web/next.config.ts apps/web/.next
             apps/explorer/package.json)
           if [[ -d apps/web/public ]]; then payload+=(apps/web/public); fi
