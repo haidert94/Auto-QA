@@ -1,4 +1,4 @@
-import type { Environment, FindingKind, Prisma, Project, TestRole } from '@prisma/client';
+import type { Environment, Executability, FindingKind, Prisma, Project, TestRole } from '@prisma/client';
 import { matchesScope, parseBaseUrl, type ScopePath } from '../projects/scope';
 import { isRequirement } from './document-analysis';
 import { analysisSelect, documentAnalysisSignature, metadata, readDocumentSnapshot, type DocumentRecord } from './document-records';
@@ -22,6 +22,9 @@ export type ReadinessFinding = {
   versionNumber: number;
   requirementId: string | null;
   hasCriteria?: boolean;
+  // null = el analizador no opinó (histórico, o motor por reglas). No penaliza.
+  executability?: Executability | null;
+  executabilityReason?: string | null;
 };
 
 type AnalysisFindingRow = Prisma.DocumentAnalysisGetPayload<{ select: typeof analysisSelect }>['findings'][number];
@@ -33,6 +36,7 @@ export function toReadinessFinding(row: AnalysisFindingRow): ReadinessFinding {
     documentFilename: row.version.document.filename, versionId: row.version.id,
     versionNumber: row.version.number, requirementId: row.requirementId,
     hasCriteria: (row.requirement?._count.criteria ?? 0) > 0,
+    executability: row.executability, executabilityReason: row.executabilityReason,
   };
 }
 
@@ -118,6 +122,15 @@ export function readiness(project: ReadinessProject, documents: DocumentRecord[]
   const declared = docStates.filter(doc => doc.state === 'DECLARED').length;
   const verifiable = findings.filter(finding => isRequirement(finding.kind) && !finding.pendingConfirmation).length;
   const ambiguous = findings.filter(finding => isRequirement(finding.kind) && finding.pendingConfirmation).length;
+  // Segundo eje. Un requisito bien escrito pero sin verbo del DSL que lo
+  // exprese no produce ningún escenario, así que no puede contar como listo:
+  // antes sumaba al 100/100 y el fallo aparecía al generar, con el lote ya
+  // descartado. MANUAL_ONLY sí cuenta: sale como caso manual, que es un
+  // escenario. Null no penaliza, para no mover el puntaje del histórico.
+  const unsupported = findings.filter(finding => isRequirement(finding.kind)
+    && !finding.pendingConfirmation && finding.executability === 'UNSUPPORTED');
+  const manualOnly = findings.filter(finding => isRequirement(finding.kind)
+    && !finding.pendingConfirmation && finding.executability === 'MANUAL_ONLY').length;
   const parents = new Set(findings.filter(finding => isRequirement(finding.kind)).map(finding => finding.requirementId));
   const orphanCriteria = findings.filter(finding => finding.kind === 'ACCEPTANCE_CRITERION'
     && (!finding.requirementId || !parents.has(finding.requirementId)));
@@ -155,6 +168,10 @@ export function readiness(project: ReadinessProject, documents: DocumentRecord[]
       documentId: f.documentId,
       versionNumber: f.versionNumber,
     }));
+  const unsupportedAnchors: Anchor[] = unsupported.slice(0, 50).map((f): Anchor => ({
+    kind: 'finding', id: f.id, label: f.text.slice(0, 140), locator: f.locator,
+    documentId: f.documentId, versionNumber: f.versionNumber,
+  }));
   const scopeAnchors: Anchor[] = environments.filter(env => !scoped(env)).map(envAnchor);
   const accessAnchors: Anchor[] = environments.filter(env => !env.accessMode).map(envAnchor);
 
@@ -175,7 +192,7 @@ export function readiness(project: ReadinessProject, documents: DocumentRecord[]
     {
       criterion: 'Documentación funcional', weight: 30,
       points: (uploaded ? 5 : 0) + (readable ? 10 : 0)
-        + Math.round(5 * verifiable / Math.max(1, verifiable + ambiguous))
+        + Math.round(5 * Math.max(0, verifiable - unsupported.length) / Math.max(1, verifiable + ambiguous))
         + (validated ? 10 : 0),
       // Solo emitimos como "disponible" lo que realmente tiene un valor > 0.
       // Un contador en 0 no es disponibilidad; el mensaje faltante ya vive
@@ -185,13 +202,17 @@ export function readiness(project: ReadinessProject, documents: DocumentRecord[]
         ...(processed ? ['Documentos procesados: ' + processed] : []),
         ...(validated ? ['Documentos revisados: ' + validated] : []),
         ...(verifiable ? ['Requisitos verificables: ' + verifiable] : []),
+        ...(manualOnly ? ['Requisitos que salen como caso manual: ' + manualOnly] : []),
       ],
       missing: [...(uploaded ? [] : ['Adjunta documentación funcional.']),
         ...(readable ? [] : ['Analiza los archivos y aporta versiones con texto legible.']),
         ...traceabilityBlockers,
         ...(validated ? [] : ['Revisa las fuentes y valida al menos un documento procesado.']),
-        ...(ambiguous ? ['Aclara los requisitos marcados como pendientes.'] : [])],
-      anchors: [...docAnchors, ...ambiguousAnchors, ...orphanCriteria.slice(0, 50).map((finding): Anchor => ({
+        ...(ambiguous ? ['Aclara los requisitos marcados como pendientes.'] : []),
+        ...(unsupported.length ? ['AutoQA no sabe ejecutar ' + unsupported.length
+          + (unsupported.length === 1 ? ' requisito' : ' requisitos')
+          + ': revisa los marcados como no soportados y conviértelos en caso manual.'] : [])],
+      anchors: [...docAnchors, ...ambiguousAnchors, ...unsupportedAnchors, ...orphanCriteria.slice(0, 50).map((finding): Anchor => ({
         kind: 'finding', id: finding.id, label: finding.text.slice(0, 140), locator: finding.locator,
         documentId: finding.documentId, versionNumber: finding.versionNumber,
       }))],

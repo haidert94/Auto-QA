@@ -97,6 +97,23 @@ const kindLabels: Record<string, string> = {
   AMBIGUITY: 'Ambigüedad', CONTRADICTION: 'Posible contradicción',
 };
 
+// Un requisito impecablemente escrito puede no tener verbo del DSL que lo
+// exprese. Ese caso antes solo se veía al generar, con el lote ya descartado;
+// aquí se ve en Datos, junto al hallazgo. AUTOMATABLE no se pinta: es lo
+// esperado, y marcar lo normal convierte la señal en ruido.
+const executabilityLabels: Record<string, string> = {
+  MANUAL_ONLY: 'Solo manual',
+  UNSUPPORTED: 'No soportado',
+};
+
+function ExecutabilityBadge({ finding }: { finding: { executability?: string | null; executabilityReason?: string | null } }) {
+  const label = finding.executability ? executabilityLabels[finding.executability] : undefined;
+  if (!label) return null;
+  return <span
+    className={'detail-analysis__executability detail-analysis__executability--' + finding.executability!.toLowerCase().replace('_', '-')}
+    title={finding.executabilityReason ?? undefined}>{label}</span>;
+}
+
 const requirementKinds = new Set(['USER_STORY', 'REQUIREMENT', 'FUNCTIONAL', 'NON_FUNCTIONAL']);
 
 type MetricKey =
@@ -242,8 +259,11 @@ export function AnalysisCard({ report, documents = [], number = '04', pending, o
               <header>
                 <span className="detail-analysis__kind">{kindLabels[finding.kind] ?? finding.kind}</span>
                 {finding.pendingConfirmation && <span className="detail-analysis__pending">Pendiente de confirmación</span>}
+                <ExecutabilityBadge finding={finding} />
               </header>
               <p>{finding.clarification?.text ?? finding.text}</p>
+              {finding.executability !== 'AUTOMATABLE' && finding.executabilityReason
+                && <p className="detail-analysis__executability-reason">{finding.executabilityReason}</p>}
               <p className="muted">
                 {finding.source.filename} · versión {finding.source.version} · {finding.source.locator}
               </p>
@@ -318,6 +338,7 @@ function MetricDrawer({ metric, documents, analysis, onFindingClick }: {
             <header>
               <span className="detail-analysis__kind">{kindLabels[finding.kind] ?? finding.kind}</span>
               {finding.pendingConfirmation && <span className="detail-analysis__pending">Pendiente</span>}
+              <ExecutabilityBadge finding={finding} />
             </header>
             <p>{finding.clarification?.text ?? finding.text}</p>
             <p className="muted">
