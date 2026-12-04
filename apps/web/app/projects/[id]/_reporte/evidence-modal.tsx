@@ -3,6 +3,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, X } from 'lucide-react';
 import type { EvidenceManifest, ManualEvidence } from '../../../../../api/src/runs/evidence-types';
+import type { RunTarget } from '../../../../../api/src/scenarios/device-frames';
+import { EvidenceFrame } from './evidence-frame';
 import type { ExplainRunFailure } from './run-report-data';
 
 type DiagnosisPayload = {
@@ -52,10 +54,13 @@ const VISUAL_LABEL: Record<VisualAudit['status'], string> = {
 
 type Manifest = EvidenceManifest & { manual?: ManualEvidence | null; diagnosis?: DiagnosisPayload | null; visual?: VisualAudit | null };
 
-export function RunEvidenceModal({ projectId, runId, resultId, scenarioId, environmentId, title, failureMessage, explainFailure, onClose }: {
+export function RunEvidenceModal({ projectId, runId, resultId, scenarioId, environmentId, title, target, failureMessage, explainFailure, onClose }: {
   projectId: string; runId: string; resultId: string;
   scenarioId?: string | null; environmentId?: string | null;
-  title: string; failureMessage?: string | null;
+  // Navegador, dispositivo y proveedor del run: deciden el chasis que se
+  // dibuja alrededor de cada captura y el pie que lo acota.
+  title: string; target?: RunTarget;
+  failureMessage?: string | null;
   explainFailure?: ExplainRunFailure; onClose: () => void;
 }) {
   const [manifest, setManifest] = useState<Manifest | null>(null);
@@ -283,8 +288,8 @@ export function RunEvidenceModal({ projectId, runId, resultId, scenarioId, envir
         {notes && <section><h4>Notas de la ejecución</h4><p>{notes}</p></section>}
         {current && <section aria-label="Capturas">
           <h4>{manifest?.manual ? 'Imágenes adjuntas' : 'Capturas por paso'}</h4>
-          <figure><img src={current.src} alt={current.label} />
-            <figcaption>{current.label} · {index + 1} de {images.length}</figcaption></figure>
+          <EvidenceFrame target={manifest?.manual ? {} : target ?? {}} src={current.src} alt={current.label}
+            caption={`${current.label} · ${index + 1} de ${images.length}`} />
           <div className="actions">
             {images.length > 1 && <>
               <button type="button" className="secondary" onClick={() => move(-1)} disabled={index === 0} aria-label="Captura anterior"><ChevronLeft size={14} /></button>
