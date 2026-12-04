@@ -3,7 +3,7 @@ import { AiModule } from '../ai/ai.module';
 import { PrismaModule } from '../prisma.module';
 import { AiDocumentAnalyzer } from './ai-document-analyzer';
 import { DocumentsController } from './documents.controller';
-import { DOCUMENT_STORAGE, LocalDocumentStorage } from './document-storage';
+import { createDocumentStorage, DOCUMENT_STORAGE } from './document-storage';
 import { DocumentsService, DOCUMENT_ANALYZER } from './documents.service';
 
 @Module({
@@ -11,7 +11,10 @@ import { DocumentsService, DOCUMENT_ANALYZER } from './documents.service';
   controllers: [DocumentsController],
   providers: [
     DocumentsService,
-    { provide: DOCUMENT_STORAGE, useClass: LocalDocumentStorage },
+    // Disco local por defecto; S3 con AUTOQA_DOCUMENTS_BACKEND=s3. En
+    // Hostinger el disco no sobrevive con garantías a un redespliegue, así
+    // que producción debe ir a S3 (ver docs/DEPLOY.md).
+    { provide: DOCUMENT_STORAGE, useFactory: createDocumentStorage },
     // La IA toma el análisis; si no hay API key o el plan no incluye
     // AI_DOCUMENT_ANALYSIS, el propio AiDocumentAnalyzer delega en el
     // analizador por reglas.
