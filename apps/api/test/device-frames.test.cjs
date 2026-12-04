@@ -103,3 +103,44 @@ test('no se dibuja chasis para lo que no lo tiene', () => {
   // conocido no hay nada que afirmar.
   assert.equal(describeRunTarget({ targetDevice: 'Nokia 3310', targetBrowser: null, targetProvider: 'LOCAL' }), null);
 });
+
+// El badge va DENTRO del chasis, que es el sitio de más autoridad visual de
+// toda la evidencia: lo que diga ahí se lee como un hecho del aparato. Por eso
+// solo puede llevar hechos —aparato y motor— y nunca la palabra que el chasis
+// ya insinúa por su forma.
+test('en móvil el badge nombra aparato y motor', () => {
+  assert.equal(
+    describeRunTarget({ targetDevice: 'iPhone 15', targetBrowser: 'WEBKIT', targetProvider: 'LOCAL' }).badge,
+    'iPhone 15 · WebKit');
+});
+
+// 'Desktop Safari' + CHROMIUM es alcanzable: la lista blanca valida aparato y
+// motor por separado, y el preset solo fija el viewport. Dentro del chasis
+// manda el motor; el preset configurado sigue visible en title, bajo el marco.
+test('en escritorio el badge es el motor, no el preset con marca', () => {
+  const safari = describeRunTarget({ targetDevice: 'Desktop Safari', targetBrowser: 'CHROMIUM', targetProvider: 'LOCAL' });
+  assert.equal(safari.badge, 'Chromium');
+  assert.equal(safari.title, 'Desktop Safari', 'el preset configurado no se oculta: queda en el pie');
+
+  assert.equal(
+    describeRunTarget({ targetDevice: 'Desktop Chrome', targetBrowser: null, targetProvider: 'LOCAL' }).badge,
+    'Motor sin registrar', 'sin motor registrado el chasis no puede nombrar ninguno');
+});
+
+test('ningún badge promete un dispositivo real ni dice Safari', () => {
+  for (const device of SUPPORTED_DEVICES) {
+    for (const browser of ['CHROMIUM', 'FIREFOX', 'WEBKIT']) {
+      for (const provider of ['LOCAL', 'BROWSERSTACK', null]) {
+        const { badge } = describeRunTarget({ targetDevice: device, targetBrowser: browser, targetProvider: provider });
+        assert.ok(badge.length > 0, device + ' + ' + browser + ': el badge no puede quedar vacío.');
+        // "real" / "emulado" son juicios sobre la procedencia: viven en origin,
+        // fuera del marco, donde no se confunden con la captura.
+        assert.doesNotMatch(badge, /\b(real|emulad)/i,
+          device + ' + ' + browser + ': la procedencia va en origin, no en el badge.');
+        // El WebKit de Playwright no es Safari, en ningún chasis.
+        assert.doesNotMatch(badge, /Safari/,
+          device + ' + ' + browser + ': el motor WebKit no se llama Safari.');
+      }
+    }
+  }
+});

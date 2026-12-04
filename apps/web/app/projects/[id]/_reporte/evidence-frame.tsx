@@ -21,9 +21,18 @@ export function EvidenceFrame({ target, src, alt, caption }: {
 
   return <figure className={`evidence-frame evidence-frame--${device.chassis}`}>
     <div className="evidence-frame-device">
+      {/* La identidad va dentro del marco, en el sitio donde un navegador de
+          verdad la pone: la barra de título en escritorio, el bisel arriba en
+          móvil. Fuera del marco se lee como pie de foto y no se mira. */}
       {device.chassis === 'desktop'
-        ? <div className="evidence-frame-chrome" aria-hidden="true"><span /><span /><span /><i /></div>
-        : <div className="evidence-frame-speaker" aria-hidden="true" />}
+        ? <div className="evidence-frame-chrome">
+            <span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" />
+            <i>{device.badge}</i>
+          </div>
+        : <div className="evidence-frame-bezel">
+            <span className="evidence-frame-speaker" aria-hidden="true" />
+            <b>{device.badge}</b>
+          </div>}
       <div className="evidence-frame-screen" style={{ '--evidence-aspect': device.aspectRatio } as CSSProperties}>
         {image}
       </div>

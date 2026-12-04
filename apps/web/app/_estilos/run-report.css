@@ -240,15 +240,19 @@
 .evidence-frame--phone .evidence-frame-device { width: min(268px, 100%); border: 7px solid var(--ink); border-radius: 24px; }
 .evidence-frame--tablet .evidence-frame-device { width: min(392px, 100%); border: 9px solid var(--ink); border-radius: 16px; }
 .evidence-frame--desktop .evidence-frame-device { width: min(640px, 100%); border: 1px solid var(--line); border-radius: 8px; }
-.evidence-frame-speaker { height: 15px; background: var(--ink); display: flex; align-items: center; justify-content: center; }
-.evidence-frame-speaker::after { content: ''; width: 44px; height: 5px; border-radius: 4px; background: var(--surface); opacity: .35; }
+.evidence-frame-bezel { background: var(--ink); padding: 5px 10px 7px; display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.evidence-frame-speaker { width: 44px; height: 5px; border-radius: 4px; background: var(--surface); opacity: .35; }
+.evidence-frame-bezel b { font: 600 11px/1.25 var(--sans); color: var(--surface); text-align: center; overflow-wrap: anywhere; }
 .evidence-frame-chrome { height: 26px; background: var(--quiet); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 5px; padding: 0 10px; }
 .evidence-frame-chrome span { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); opacity: .45; }
-.evidence-frame-chrome i { flex: 1; height: 13px; border-radius: 7px; background: var(--surface); margin-left: 6px; }
+.evidence-frame-chrome i { flex: 1; min-width: 0; height: 16px; border-radius: 8px; background: var(--surface); margin-left: 6px;
+  font: 600 10px/16px var(--sans); font-style: normal; color: var(--muted); text-align: center;
+  padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .evidence-frame-screen { aspect-ratio: var(--evidence-aspect); max-height: 54vh; }
 .evidence-frame .evidence-frame-screen img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: top; margin: 0; max-height: none; }
 .evidence-frame figcaption { display: flex; flex-direction: column; align-items: center; gap: 3px; margin-top: 12px; }
-.evidence-frame figcaption strong { font-size: 13px; font-weight: 550; color: var(--ink); }
+.evidence-frame figcaption strong { font-size: 14px; font-weight: 600; color: var(--ink); }
 .evidence-frame-metrics { font: 400 11px/1.5 var(--mono); color: var(--muted); }
-.evidence-frame figcaption small { font-size: 10px; color: var(--muted); }
+.evidence-frame figcaption small { font-size: 11px; color: var(--muted); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; }
 .evidence-frame-step { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
