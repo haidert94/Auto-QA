@@ -19,23 +19,31 @@ const CAPABILITY_FOR_OPERATION: Record<AiOperation, CapabilityCode | null> = {
   'document-analysis': 'AI_DOCUMENT_ANALYSIS',
   'document-classification': 'AI_DOCUMENT_ANALYSIS',
   'scenario-generation': 'AI_SCENARIO_GENERATION',
+  'automation-codegen': 'AI_SCENARIO_GENERATION',
   'failure-explanation': 'AI_FAILURE_EXPLANATION',
   'ux-analysis': 'UX_ANALYSIS',
 };
 
 // Modelo por operación. Justificación en docs/AI.md:
-// - Clasificación y explicación de fallos: Haiku (cost-eficiente).
-// - Análisis documental y generación de escenarios: Sonnet (razonamiento).
-// Haiku para las operaciones baratas (clasificación, explicación, análisis
-// documental: Fase A de Automatizar aceptó 62/100 con Haiku sin problemas).
-// Sonnet para las que exigen razonamiento (generación de escenarios con
-// pasos actor/acción/validación, análisis UX con heurísticas Nielsen).
+// - Haiku solo para clasificar un documento recién subido: la salida es una
+//   etiqueta de un conjunto cerrado y el usuario la corrige en un clic.
+// - Sonnet para todo lo que el usuario lee y usa como insumo de su trabajo:
+//   análisis documental, generación de escenarios (pasos actor/acción/
+//   validación), explicación de un fallo y análisis UX con heurísticas
+//   Nielsen. Análisis documental y explicación de fallos estaban en Haiku;
+//   son texto que el cliente lee y cita, no una etiqueta interna.
+// - Opus para automation-codegen, que emite código Playwright. Es la única
+//   operación cuya salida se ejecuta en el entorno del cliente, así que
+//   paga el modelo más capaz. Va aparte de scenario-generation a propósito:
+//   los cuatro agentes de escenarios comparten esa operación y no deben
+//   arrastrar el costo de Opus.
 const MODEL_BY_OPERATION: Record<AiOperation, AiModel> = {
   'document-classification': 'claude-haiku-5-5',
-  'failure-explanation': 'claude-haiku-5-5',
-  'document-analysis': 'claude-haiku-5-5',
+  'failure-explanation': 'claude-sonnet-5-5',
+  'document-analysis': 'claude-sonnet-5-5',
   'scenario-generation': 'claude-sonnet-5-5',
   'ux-analysis': 'claude-sonnet-5-5',
+  'automation-codegen': 'claude-opus-5-5',
 };
 
 // Env var opcional por operación para experimentar sin recompilar.
@@ -44,22 +52,27 @@ const ENV_OVERRIDE: Record<AiOperation, string> = {
   'failure-explanation': 'AUTOQA_AI_MODEL_EXPLAIN',
   'document-analysis': 'AUTOQA_AI_MODEL_ANALYZE',
   'scenario-generation': 'AUTOQA_AI_MODEL_SUGGEST',
+  'automation-codegen': 'AUTOQA_AI_MODEL_CODEGEN',
   'ux-analysis': 'AUTOQA_AI_MODEL_UX',
 };
 
 // Equivalencias para fallback entre proveedores. Si Anthropic cae, el
 // router intenta con el equivalente de OpenAI y viceversa. Mantiene el
-// mismo rango de calidad (Haiku ↔ mini, Sonnet ↔ gpt-4o).
+// mismo rango de calidad (Haiku ↔ mini, Sonnet ↔ gpt-4o). Opus no tiene
+// equivalente en el catálogo de OpenAI que usamos: cae a gpt-4o, el más
+// capaz disponible, porque el alternativo existe para cuando Anthropic
+// entero no responde y otro modelo de Anthropic no serviría de nada.
 const ALTERNATIVE_MODEL: Record<AiModel, AiModel | null> = {
   'claude-haiku-5-5':  'gpt-4o-mini',
   'claude-sonnet-5-5': 'gpt-4o',
+  'claude-opus-5-5':   'gpt-4o',
   'gpt-4o-mini':       'claude-haiku-5-5',
   'gpt-4o':            'claude-sonnet-5-5',
   'rule-based':        null,
 };
 
 const VALID_MODELS: AiModel[] = [
-  'claude-haiku-5-5', 'claude-sonnet-5-5', 'gpt-4o', 'gpt-4o-mini',
+  'claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'gpt-4o', 'gpt-4o-mini',
 ];
 
 function isValidModel(value: string | undefined): value is AiModel {
@@ -153,6 +166,7 @@ export class AiRouter {
     switch (model) {
       case 'claude-haiku-5-5':
       case 'claude-sonnet-5-5':
+      case 'claude-opus-5-5':
         return new ClaudeProvider(model);
       case 'gpt-4o':
       case 'gpt-4o-mini':

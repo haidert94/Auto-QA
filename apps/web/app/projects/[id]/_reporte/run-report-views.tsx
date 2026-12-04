@@ -36,7 +36,7 @@ export function EvidenceAction({ projectId, run, result, explainFailure }: {
       resultId={result.id} currentStatus={result.status}
       onSaved={() => { if (typeof window !== 'undefined') window.location.reload(); }} />}
     {open && <RunEvidenceModal projectId={projectId} runId={run.id} resultId={result.id} title={label}
-      failureMessage={failureMessage} explainFailure={explainFailure} onClose={() => setOpen(false)} />}
+      target={run} failureMessage={failureMessage} explainFailure={explainFailure} onClose={() => setOpen(false)} />}
   </>;
 }
 

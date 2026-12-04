@@ -12,7 +12,7 @@ funcionan; las complementa cuando el plan del cliente la incluye.
 | Análisis semántico de documentos | `AI_DOCUMENT_ANALYSIS` | El usuario pide "Analizar con IA" sobre una versión de documento |
 | Clasificación automática de documentos | `AI_DOCUMENT_ANALYSIS` | Detrás de escena cuando sube un documento |
 | Generación de escenarios desde requisitos | `AI_SCENARIO_GENERATION` | Botón "Sugerir escenarios" en un requisito |
-| Preparación de código Playwright | `AI_SCENARIO_GENERATION` | **Generar seleccionados** en Automatización, sobre los escenarios guardados |
+| Preparación de código Playwright | `AI_SCENARIO_GENERATION` | **Generar seleccionados** en Automatización, sobre los escenarios guardados. Operación `automation-codegen`, en Opus |
 | Explicación de un fallo | `AI_FAILURE_EXPLANATION` | Al abrir **Reportes → Evidencias** de un resultado fallido o bloqueado con un error registrado, o al pulsar **¿Por qué falló?** en el escenario |
 
 ## Corrección de automatizaciones
@@ -21,13 +21,23 @@ Tras un fallo de un escenario Playwright con código guardado, Explorer observa 
 
 ## Proveedores soportados
 
-| Modelo | Proveedor | Precio aprox. (USD / M tokens) | Uso recomendado |
+| Modelo | Proveedor | Precio (USD / M tokens) | Uso recomendado |
 |---|---|---|---|
-| `claude-haiku-4-5` | Anthropic | 0.80 in / 4.00 out | Volumen alto, análisis simple (Essentials) |
-| `claude-sonnet-4-5` | Anthropic | 3.00 in / 15.00 out | Default, mejor balance calidad/costo (Professional+) |
+| `claude-haiku-5-5` | Anthropic | 0.10 in / 0.50 out | Clasificar un documento recién subido |
+| `claude-sonnet-5-5` | Anthropic | 2.00 in / 10.00 out | Default: todo lo que el cliente lee |
+| `claude-opus-5-5` | Anthropic | 4.00 in / 20.00 out | Generación de código Playwright |
 | `gpt-4o-mini` | OpenAI | 0.15 in / 0.60 out | Alternativa económica (opcional) |
 | `gpt-4o` | OpenAI | 2.50 in / 10.00 out | Alternativa premium (opcional) |
 | `rule-based` | — | 0 | Fallback cuando no hay plan IA o API key |
+
+Las tarifas en COP viven en `PRICING_COP_PER_MTOK` (`apps/api/src/ai/ai-provider.ts`),
+convertidas con TRM 4100, y alimentan el presupuesto mensual por organización.
+Estuvieron con los precios de la generación anterior (Haiku 4.5 y Sonnet 4.5),
+lo que consumía la cuota del cliente hasta 8x más rápido de lo real en las
+operaciones con Haiku. Si cambia el catálogo, se cambian ahí y en
+`apps/api/test/ai-router.test.cjs`, que compara cada fila contra el precio USD.
+Haiku cobra 0.50/2.50 por encima de 100K tokens de prompt; no aplica aquí
+porque `ClaudeProvider` topa `max_tokens` en 8192.
 
 ## Modelo por operación (mezcla óptima)
 
@@ -36,19 +46,38 @@ modelo según la complejidad de la operación:
 
 | Operación | Modelo default | Por qué |
 |---|---|---|
-| `document-classification` | `claude-haiku-4-5` | Tarea simple, Haiku acierta al 10% del costo |
-| `failure-explanation` | `claude-haiku-4-5` | 3-5 bullets, no requiere razonamiento |
-| `document-analysis` | `claude-sonnet-4-5` | Requiere entender estructura y matices |
-| `scenario-generation` | `claude-sonnet-4-5` | Creativo + JSON estructurado |
+| `document-classification` | `claude-haiku-5-5` | Etiqueta de un conjunto cerrado, y el usuario la corrige en un clic |
+| `document-analysis` | `claude-sonnet-5-5` | Requiere entender estructura y matices; el cliente lee y cita el resultado |
+| `failure-explanation` | `claude-sonnet-5-5` | Es lo que el cliente lee para decidir si el fallo es del producto o de la prueba |
+| `scenario-generation` | `claude-sonnet-5-5` | Creativo + JSON estructurado |
+| `ux-analysis` | `claude-sonnet-5-5` | Heurísticas Nielsen sobre capturas y DOM |
+| `automation-codegen` | `claude-opus-5-5` | Emite código Playwright: la única salida que se ejecuta contra el entorno del cliente |
+
+`automation-codegen` es una operación aparte de `scenario-generation` a
+propósito. Los cuatro agentes de escenarios (funcional web, móvil emulado,
+disponibilidad, rendimiento) y `scenarios.service` comparten
+`scenario-generation`; si la preparación de código usara esa misma
+operación, subirlos a Opus arrastraría a todos. Ambas piden la misma
+capability (`AI_SCENARIO_GENERATION`): no cambia qué plan accede a qué,
+solo qué modelo atiende cada una.
+
+Un selector mal inferido en el código no se nota al leerlo —se nota cuando
+la prueba falla en el cliente y no se sabe si el defecto es del producto o
+de la automatización. Eso es lo que paga el modelo más capaz.
 
 Override por operación vía env var (opcional):
 
 ```ini
-AUTOQA_AI_MODEL_CLASSIFY=claude-haiku-4-5
-AUTOQA_AI_MODEL_EXPLAIN=claude-haiku-4-5
-AUTOQA_AI_MODEL_ANALYZE=claude-sonnet-4-5
-AUTOQA_AI_MODEL_SUGGEST=claude-sonnet-4-5
+AUTOQA_AI_MODEL_CLASSIFY=claude-haiku-5-5
+AUTOQA_AI_MODEL_EXPLAIN=claude-sonnet-5-5
+AUTOQA_AI_MODEL_ANALYZE=claude-sonnet-5-5
+AUTOQA_AI_MODEL_SUGGEST=claude-sonnet-5-5
+AUTOQA_AI_MODEL_UX=claude-sonnet-5-5
+AUTOQA_AI_MODEL_CODEGEN=claude-opus-5-5
 ```
+
+Un valor que no esté en `VALID_MODELS` se ignora en silencio y la operación
+se queda con su modelo por defecto.
 
 ## Fallback en cascada
 
@@ -57,10 +86,18 @@ intenta automáticamente el **equivalente del otro proveedor**:
 
 | Primario | Alternativo |
 |---|---|
-| `claude-haiku-4-5` | `gpt-4o-mini` |
-| `claude-sonnet-4-5` | `gpt-4o` |
-| `gpt-4o-mini` | `claude-haiku-4-5` |
-| `gpt-4o` | `claude-sonnet-4-5` |
+| `claude-haiku-5-5` | `gpt-4o-mini` |
+| `claude-sonnet-5-5` | `gpt-4o` |
+| `claude-opus-5-5` | `gpt-4o` |
+| `gpt-4o-mini` | `claude-haiku-5-5` |
+| `gpt-4o` | `claude-sonnet-5-5` |
+
+Opus no tiene equivalente de su nivel en el catálogo de OpenAI que usamos.
+Cae a `gpt-4o` porque el alternativo existe para cuando Anthropic entero no
+responde, y otro modelo de Anthropic no serviría de nada en ese caso. Sin
+`AUTOQA_OPENAI_API_KEY` configurada, la cascada va directo al
+`RuleBasedProvider`: la preparación de código devuelve `null` y el escenario
+queda disponible para automatizar a mano.
 
 Si ambos fallan o ninguno está configurado, cae al `RuleBasedProvider`.
 No se cobra consumo por una falla externa.
@@ -86,8 +123,8 @@ AUTOQA_ANTHROPIC_API_KEY=sk-ant-...
 AUTOQA_OPENAI_API_KEY=sk-...
 
 # Fallback global cuando una operación no tiene modelo asignado.
-# Valores: claude-haiku-4-5 | claude-sonnet-4-5 | gpt-4o | gpt-4o-mini.
-AUTOQA_AI_DEFAULT_MODEL=claude-sonnet-4-5
+# Valores: claude-haiku-5-5 | claude-sonnet-5-5 | claude-opus-5-5 | gpt-4o | gpt-4o-mini.
+AUTOQA_AI_DEFAULT_MODEL=claude-sonnet-5-5
 ```
 
 Si no se configura ninguna API key, todas las operaciones caen al
@@ -98,12 +135,17 @@ Si no se configura ninguna API key, todas las operaciones caen al
 
 Cada mes, la organización tiene un límite de tokens que viene del plan:
 
-| Plan | Tokens/mes | Modelo |
-|---|---|---|
-| Essentials | 500.000 | Haiku |
-| Professional | 3.000.000 | Sonnet |
-| Business | 15.000.000 | Sonnet (eligible Opus futuro) |
-| Enterprise | ilimitado | A elección + BYOK |
+| Plan | Tokens/mes |
+|---|---|
+| Essentials | 500.000 |
+| Professional | 3.000.000 |
+| Business | 15.000.000 |
+| Enterprise | ilimitado |
+
+El modelo no depende del plan: lo elige la operación (tabla de arriba). El
+plan decide qué operaciones están disponibles, vía capabilities, y cuántos
+tokens puede gastar la organización al mes. Enterprise además podrá traer su
+propia API key (BYOK, más abajo).
 
 El límite vive en `PlanCapability(code=AI_DOCUMENT_ANALYSIS).monthlyLimit`. Enterprise usa `null` para representar un plan sin límite mensual de IA y mantiene el registro de consumo. Para un plan con límite, si la cuota estimada disponible es insuficiente, la generación informa ese motivo y deja los casos pendientes. El consumo se contabiliza por mes calendario UTC.
 

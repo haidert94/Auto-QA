@@ -17,6 +17,7 @@ import { isStrategyAutomatable, type RepairStrategyKind } from './repair-registr
 import { approveVisualBaseline } from './visual-baseline-store';
 import { isManualScenario, MANUAL_SCENARIO_MESSAGE } from '../scenarios/scenario-tags';
 import { defaultScenarioBrowser } from '../scenarios/playwright-generator';
+import { describeRunTarget } from '../scenarios/device-frames';
 import { CreateRunDto } from './dto/create-run.dto';
 import type { EvidenceManifest, ManualEvidence } from './evidence-types';
 import { readQualitySuiteActivity, stopQualitySuiteAttempts } from '../scenarios/quality-suite-activity';
@@ -786,12 +787,15 @@ function renderIndexPage(runs: Array<{ id: string; status: string; createdAt: Da
 }
 
 function renderResultPage(
-  run: { id: string; createdAt: Date; targetBrowser: string | null; targetProvider: string | null; errorCode: string | null; scenario: { id: string; title: string } | null },
+  run: { id: string; createdAt: Date; targetDevice: string | null; targetBrowser: string | null; targetProvider: string | null; errorCode: string | null; scenario: { id: string; title: string } | null },
   result: { id: string; status: string; durationMs: number | null; errorMessage: string | null },
   manifest: EvidenceManifest,
 ): string {
   const title = run.scenario?.title ?? run.id.slice(0, 8);
   const stateClass = result.status === 'PASSED' ? 'pass' : (result.status === 'FAILED' ? 'fail' : 'pending');
+  // Misma descripcion que el modal de evidencias de la web (device-frames):
+  // el ZIP exportado no debe contar una historia distinta a la de la app.
+  const target = describeRunTarget(run);
   const steps = manifest.screenshots.map(s => `<div class="step">
     <h3>Paso ${s.step} · ${esc(s.action)} <span class="state state--${s.status === 'pass' ? 'pass' : 'fail'}">${s.status.toUpperCase()}</span></h3>
     <img src="screenshots/step-${s.step}-${esc(s.action)}.png" alt="Paso ${s.step}">
@@ -803,7 +807,8 @@ function renderResultPage(
 <dt>Run</dt><dd>${esc(run.id)}</dd>
 <dt>Fecha</dt><dd>${esc(run.createdAt.toISOString())}</dd>
 <dt>Navegador</dt><dd>${esc(run.targetBrowser ?? '—')}</dd>
-<dt>Proveedor</dt><dd>${esc(run.targetProvider ?? 'LOCAL')}</dd>
+<dt>Dispositivo</dt><dd>${esc(run.targetDevice ?? '—')}${target?.metrics ? ` · ${esc(target.metrics)}` : ''}</dd>
+<dt>Proveedor</dt><dd>${esc(run.targetProvider ?? 'LOCAL')}${target ? ` · ${esc(target.origin)}` : ''}</dd>
 <dt>Duración</dt><dd>${result.durationMs ? result.durationMs + ' ms' : '—'}</dd>
 ${run.errorCode ? `<dt>Error</dt><dd>${esc(run.errorCode)}</dd>` : ''}
 </dl></section>

@@ -6,6 +6,11 @@
 export type AiOperation =
   | 'document-analysis'
   | 'scenario-generation'
+  // Traducir un escenario guardado a acciones de Playwright. Separada de
+  // scenario-generation porque es generación de CÓDIGO: un selector mal
+  // inferido no se nota al leer, se nota cuando la prueba falla en el
+  // cliente. Lleva el modelo más capaz; ver MODEL_BY_OPERATION.
+  | 'automation-codegen'
   | 'failure-explanation'
   | 'document-classification'
   | 'ux-analysis';
@@ -13,6 +18,7 @@ export type AiOperation =
 export type AiModel =
   | 'claude-haiku-5-5'
   | 'claude-sonnet-5-5'
+  | 'claude-opus-5-5'
   | 'gpt-4o-mini'
   | 'gpt-4o'
   | 'rule-based';
@@ -49,9 +55,17 @@ export interface AiProvider {
 // Precios de referencia (USD por millón de tokens) convertidos a COP con
 // TRM ~4100. Son aproximados; el proveedor emite factura real. Usamos esto
 // solo para enforcement de cuota y mostrar al usuario lo que lleva gastado.
+//
+// Las tarifas de Haiku y Sonnet estaban con los precios de la generación
+// anterior (Haiku 4.5 a 0.80/4.00 y Sonnet 4.5 a 3.00/15.00), de modo que el
+// presupuesto mensual de la organización se consumía hasta 8x más rápido de
+// lo real en las operaciones con Haiku. Corregido contra el catálogo vigente.
+// Haiku cobra 0.50/2.50 por encima de 100K tokens de prompt; aquí no aplica:
+// ClaudeProvider topa max_tokens en 8192 y los prompts son de pocos miles.
 export const PRICING_COP_PER_MTOK: Record<AiModel, { input: number; output: number }> = {
-  'claude-haiku-5-5':  { input: 3_280,  output: 16_400 },   // ~USD 0.80/4.00
-  'claude-sonnet-5-5': { input: 12_300, output: 61_500 },   // ~USD 3.00/15.00
+  'claude-haiku-5-5':  { input: 410,    output: 2_050 },    // USD 0.10/0.50
+  'claude-sonnet-5-5': { input: 8_200,  output: 41_000 },   // USD 2.00/10.00
+  'claude-opus-5-5':   { input: 16_400, output: 82_000 },   // USD 4.00/20.00
   'gpt-4o-mini':       { input: 615,    output: 2_460 },    // ~USD 0.15/0.60
   'gpt-4o':            { input: 10_250, output: 41_000 },   // ~USD 2.50/10.00
   'rule-based':        { input: 0,      output: 0 },
