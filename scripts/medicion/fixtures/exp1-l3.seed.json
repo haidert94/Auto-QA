@@ -1,0 +1,30 @@
+{
+  "meta": {
+    "app": "(semilla — NO es un dataset real)",
+    "aviso": "Ejemplo del formato, con 3 flujos. El protocolo exige >=30 y el runner lo avisa. Copia este archivo, apunta los specs y los comandos reales, y etiqueta editedLines a mano tras revisar cada spec.",
+    "comoSembrarElDefecto": "Un defecto por variante, de comportamiento, no de compilacion: aceptar cualquier contrasena, no validar un campo, no recalcular el total, perder el filtro al paginar. Si la mutante no arranca, el fallo no mide el spec."
+  },
+  "targetOrigin": "http://127.0.0.1:4700",
+  "goodCommand": "node ./objetivo/server.js --port 4700",
+  "minimum": 30,
+  "flows": [
+    {
+      "id": "login-credenciales-validas",
+      "spec": "./specs-generados/login-credenciales-validas.spec.ts",
+      "mutantCommand": "node ./objetivo/server.js --port 4700 --bug=acepta-cualquier-password",
+      "editedLines": null
+    },
+    {
+      "id": "carrito-total-con-descuento",
+      "spec": "./specs-generados/carrito-total-con-descuento.spec.ts",
+      "mutantCommand": "node ./objetivo/server.js --port 4700 --bug=descuento-no-se-aplica",
+      "editedLines": null
+    },
+    {
+      "id": "busqueda-mantiene-filtro-al-paginar",
+      "spec": "./specs-generados/busqueda-mantiene-filtro-al-paginar.spec.ts",
+      "mutantCommand": "node ./objetivo/server.js --port 4700 --bug=filtro-se-pierde-en-pagina-2",
+      "editedLines": null
+    }
+  ]
+}

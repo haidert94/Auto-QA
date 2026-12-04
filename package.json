@@ -59,12 +59,13 @@
     "test:visual-diff": "npm --workspace apps/api run build && node --test apps/api/test/visual-diff-hook.test.cjs",
     "test:ux-runner": "npm --workspace apps/explorer run build && node --test apps/explorer/test/ux-runner.test.cjs",
     "test:release-security": "node --test scripts/test/release-security.test.mjs",
-    "test:medicion": "npm --workspace apps/api run build && node --test scripts/medicion/test/medicion.test.cjs",
+    "test:medicion": "npm --workspace apps/api run build && node --test \"scripts/medicion/test/*.test.cjs\"",
     "medicion:diagnostico": "node scripts/medicion/exp2-diagnostico.cjs",
     "medicion:flakiness": "node scripts/medicion/exp2-flakiness.cjs",
     "medicion:reparacion": "node scripts/medicion/exp3-reparacion.cjs",
     "medicion:generacion": "node scripts/medicion/exp1-generacion.cjs",
-    "medicion:emision": "node scripts/medicion/exp1b-emision.cjs"
+    "medicion:emision": "node scripts/medicion/exp1b-emision.cjs",
+    "medicion:l3": "node scripts/medicion/exp1-l3.cjs"
   },
   "workspaces": [
     "apps/*"
