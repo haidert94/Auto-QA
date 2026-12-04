@@ -41,6 +41,7 @@ export const analysisSelect = {
     orderBy: { ordinal: 'asc' },
     select: {
       id: true, kind: true, text: true, pendingConfirmation: true, pendingReason: true, requirementId: true, clarification: true,
+      executability: true, executabilityReason: true,
       requirement: { select: { _count: { select: { criteria: true } } } },
       locator: true, relatedLocator: true, version: { select: sourceSelect }, relatedVersion: { select: sourceSelect },
     },
@@ -105,6 +106,7 @@ export async function persistFindings(
     data: findings.map((fact, ordinal) => ({
       analysisId, ordinal, kind: fact.kind, text: fact.text,
       pendingConfirmation: fact.pendingConfirmation, pendingReason: fact.pendingReason,
+      executability: fact.executability, executabilityReason: fact.executabilityReason,
       versionId: fact.source.versionId, locator: fact.source.locator,
       relatedVersionId: fact.relatedSource?.versionId, relatedLocator: fact.relatedSource?.locator, ...linkIds.get(fact),
     })),

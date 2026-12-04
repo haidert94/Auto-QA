@@ -250,6 +250,22 @@ enum ClassificationSource {
   AUTOMATIC
 }
 
+// Segundo eje del analisis documental, junto a pendingConfirmation. Ese dice
+// si el requisito esta BIEN ESCRITO; este dice si AutoQA sabe EJECUTARLO, que
+// son preguntas distintas: "quiero girar el dispositivo sin perder mis datos"
+// no admite mas de una interpretacion y aun asi no hay verbo del DSL para
+// girar nada. Null significa "sin juicio": analisis anteriores a esta columna
+// y los del analizador por reglas, que no opina de esto.
+enum Executability {
+  // Expresable con el vocabulario de pasos (ver DSL_VERBS en step-dsl.ts).
+  AUTOMATABLE
+  // Verificable por una persona, no por el navegador: criterio humano,
+  // dispositivo fisico, o una accion fuera del navegador.
+  MANUAL_ONLY
+  // Ni una cosa ni la otra todavia: falta verbo en el DSL.
+  UNSUPPORTED
+}
+
 enum FindingKind {
   USER_STORY
   FUNCTIONAL
@@ -382,6 +398,9 @@ model RequirementTraceability {
   // Null cuando el finding vino del analizador por reglas o cuando la IA no
   // justificó la ambigüedad.
   pendingReason       String?
+  // Juicio de ejecutabilidad y su motivo. Null = el analizador no opino.
+  executability       Executability?
+  executabilityReason String?
   clarification       Json?
   versionId           String
   version             DocumentVersion      @relation("PrimarySource", fields: [versionId], references: [id], onDelete: Cascade)

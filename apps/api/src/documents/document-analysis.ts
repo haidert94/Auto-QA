@@ -1,4 +1,4 @@
-import { DocumentType, FindingKind } from '@prisma/client';
+import { DocumentType, Executability, FindingKind } from '@prisma/client';
 import type { SourceBlock } from './document-files';
 
 export type Source = { versionId: string; locator: string };
@@ -14,6 +14,12 @@ export type Finding = {
   // Explicación corta del motivo cuando pendingConfirmation es true. La IA
   // la devuelve; el analizador por reglas la deja undefined.
   pendingReason?: string;
+  // Segundo eje, independiente del anterior: pendingConfirmation dice si el
+  // requisito está BIEN ESCRITO, executability si AutoQA sabe EJECUTARLO. Un
+  // requisito puede estar impecablemente redactado y no tener verbo en el DSL.
+  // undefined = sin juicio (analizador por reglas, o análisis anterior a esto).
+  executability?: Executability;
+  executabilityReason?: string;
 };
 export type Evidence = {
   versionId: string;

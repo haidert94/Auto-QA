@@ -9,12 +9,20 @@
 // se descarta en silencio en lugar de almacenarse.
 
 import { Injectable } from '@nestjs/common';
-import { FindingKind } from '@prisma/client';
+import { Executability, FindingKind } from '@prisma/client';
 import { AiRouter } from '../ai/ai-router';
 import {
   isRequirement, RuleBasedDocumentAnalyzer, type AnalyzeContext,
   type DocumentAnalysisProvider, type Evidence, type Finding,
 } from './document-analysis';
+import { DSL_VERBS } from '../scenarios/step-dsl';
+
+const VALID_EXECUTABILITY = new Set<string>(Object.values(Executability));
+
+// La lista real, no una copia: si manana se anade un verbo al DSL, el prompt
+// lo ofrece sin que nadie se acuerde de actualizar este archivo. Es justo el
+// fallo que este eje existe para evitar, asi que no se repite aqui.
+const VERB_CATALOG = DSL_VERBS.map(v => v.verb).join(', ');
 
 const VALID_KINDS = new Set<FindingKind>([
   'USER_STORY', 'REQUIREMENT', 'FUNCTIONAL', 'NON_FUNCTIONAL',
@@ -31,11 +39,21 @@ const SYSTEM_PROMPT = [
   '- Para criterios de aceptación, extrae el enunciado completo y conserva la referencia al requisito superior cuando el documento la indique (por ejemplo "[HU-1]" o "Criterio de HU-1").',
   '- "pendingConfirmation" es true cuando el texto admite más de una interpretación razonable, menciona un rol o funcionalidad sin definirla, o depende de información no declarada en el documento.',
   '- SIEMPRE que marques pendingConfirmation=true, agrega "pendingReason" con una frase corta (max 240 chars) explicando QUÉ no se entendió o QUÉ falta aclarar. Ejemplos: "No se define qué datos ve el usuario después de limpiar el carrito.", "El actor \\"usuario de la demo\\" no está definido en roles del documento.". Si pendingConfirmation=false, omite pendingReason.',
+  '',
+  '- "executability" es un eje DISTINTO de pendingConfirmation y se evalúa aparte. pendingConfirmation dice si el texto se entiende; executability dice si AutoQA puede ejecutarlo. Un requisito perfectamente redactado puede ser inejecutable, y entonces lleva pendingConfirmation=false y executability="UNSUPPORTED".',
+  '- AutoQA automatiza un navegador y solo sabe hacer estas acciones y comprobaciones: ' + VERB_CATALOG + '.',
+  '- Devuelve "executability" SOLO en historias y requisitos (USER_STORY, REQUIREMENT, FUNCTIONAL, NON_FUNCTIONAL), con uno de estos tres valores:',
+  '  - "AUTOMATABLE": la comprobación se puede expresar con esas acciones.',
+  '  - "MANUAL_ONLY": una persona puede verificarlo pero el navegador no. Criterio humano (¿se entiende?, ¿es legible?), un dispositivo físico, o una acción fuera del navegador (abrir un PDF descargado, revisar un correo, girar un teléfono real).',
+  '  - "UNSUPPORTED": no encaja en ninguna de las dos. Normalmente porque hace falta una acción que no está en la lista.',
+  '- SIEMPRE que executability no sea "AUTOMATABLE", agrega "executabilityReason" con una frase corta (max 240 chars) que diga QUÉ acción falta, no que el requisito esté mal. Ejemplo: "No hay forma de cambiar la orientación del dispositivo; verifícalo como caso manual.".',
+  '- No marques UNSUPPORTED por pereza: si la comprobación se puede aproximar con las acciones disponibles, es AUTOMATABLE.',
+  '',
   '- Si identificas una llave visible (HU-1, RF-01, CA-2, REQ-3, RN-4, RNF-01, etc.), copiala literal en "key".',
   '- Para criterios de aceptación ligados a una historia/requisito, colocá esa llave superior en "requirementKey".',
   '',
   'Responde ÚNICAMENTE un JSON válido, sin markdown, sin texto antes ni después. Shape exacto:',
-  '{"findings":[{"kind":"USER_STORY|REQUIREMENT|FUNCTIONAL|NON_FUNCTIONAL|ACCEPTANCE_CRITERION|BUSINESS_RULE|ROLE|PERMISSION|SCENARIO","text":"...","key":"HU-1","requirementKey":"HU-1","pendingConfirmation":false,"pendingReason":"..."}]}',
+  '{"findings":[{"kind":"USER_STORY|REQUIREMENT|FUNCTIONAL|NON_FUNCTIONAL|ACCEPTANCE_CRITERION|BUSINESS_RULE|ROLE|PERMISSION|SCENARIO","text":"...","key":"HU-1","requirementKey":"HU-1","pendingConfirmation":false,"pendingReason":"...","executability":"AUTOMATABLE|MANUAL_ONLY|UNSUPPORTED","executabilityReason":"..."}]}',
   '',
   'Si no detectas nada reconocible, responde {"findings":[]}.',
 ].join('\n');
@@ -47,7 +65,22 @@ type RawFinding = {
   requirementKey?: unknown;
   pendingConfirmation?: unknown;
   pendingReason?: unknown;
+  executability?: unknown;
+  executabilityReason?: unknown;
 };
+
+// Un valor fuera del enum se descarta en vez de inventarse uno: null es
+// "sin juicio", que es honesto, mientras que elegir por el modelo no lo es.
+function readExecutability(kind: FindingKind, raw: RawFinding) {
+  if (!isRequirement(kind)) return {};
+  const value = typeof raw.executability === 'string' ? raw.executability.trim().toUpperCase() : '';
+  if (!VALID_EXECUTABILITY.has(value)) return {};
+  const executability = value as Executability;
+  const reason = typeof raw.executabilityReason === 'string'
+    ? raw.executabilityReason.trim().slice(0, 500) || undefined
+    : undefined;
+  return { executability, executabilityReason: executability === 'AUTOMATABLE' ? undefined : reason };
+}
 
 function extractJson(text: string): unknown {
   const match = text.match(/\{[\s\S]*\}/);
@@ -102,6 +135,7 @@ function parseFindings(response: string, evidence: Evidence, markdown: string): 
       requirementKey: requirementKey ?? (isRequirement(kind as FindingKind) ? undefined : key),
       pendingConfirmation: isPending,
       pendingReason: isPending ? reason : undefined,
+      ...readExecutability(kind as FindingKind, raw),
     });
   }
   return findings;

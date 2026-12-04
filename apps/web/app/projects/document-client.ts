@@ -45,6 +45,10 @@ export type Report = {
     warnings: string[];
     findings: {
       id: string; kind: string; text: string; pendingConfirmation: boolean; pendingReason?: string | null;
+      // Segundo eje: pendingConfirmation dice si se entiende, este si AutoQA
+      // sabe ejecutarlo. null = el analizador no opinó.
+      executability?: 'AUTOMATABLE' | 'MANUAL_ONLY' | 'UNSUPPORTED' | null;
+      executabilityReason?: string | null;
       source: Source; relatedSource: Source | null;
       clarification?: { text: string; criterion: string; filename: string | null; approvedAt: string } | null;
     }[];
