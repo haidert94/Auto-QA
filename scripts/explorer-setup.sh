@@ -5,9 +5,13 @@
 # Instala:
 #   - Node.js 22 LTS (NodeSource)
 #   - usuario de sistema "autoqa" sin login
-#   - directorio /opt/autoqa (código) y /var/lib/autoqa/explorations (capturas)
-#   - dependencias del sistema que Chromium necesita
-#   - binario de Chromium vía playwright-core
+#   - directorio /opt/autoqa (código), /var/lib/autoqa/explorations (capturas)
+#     y /var/lib/autoqa/playwright-browsers (motores)
+#   - dependencias nativas de Chromium, Firefox y WebKit
+#   - los TRES motores de Playwright (~1 GB en total), porque un TestRun puede
+#     pedir targetBrowser = FIREFOX o WEBKIT
+#   - k6, que load-runner.ts invoca con spawn('k6', ...) para las pruebas de carga
+#   - dependencias npm (con devDependencies) y el build de apps/explorer
 #
 # NO instala la unidad systemd ni el archivo .env: eso lo hace el admin
 # a mano (ver docs/EXPLORER_DEPLOY.md) para no arriesgar credenciales.
@@ -106,9 +110,14 @@ apt-get install -y --no-install-recommends \
        libdbus-glib-1-2 libwoff1 libharfbuzz-icu0 libenchant-2-2 libhyphen0
 
 # --- 7. Dependencias de node + Chromium -------------------------------------
+# --include=dev, no "--omit=dev=false": npm rechaza eso último como config
+# inválida y lo IGNORA, así que las devDependencies entraban por accidente. El
+# worker las necesita de verdad: las dos devDependencies de la raíz son
+# typescript (el build de apps/explorer es `tsc`) y playwright-core. Y un
+# NODE_ENV=production en el shell de login bastaría para dejarlas fuera.
 log "Ejecutando npm ci como ${AUTOQA_USER}…"
 sudo -u "${AUTOQA_USER}" env HOME="${REPO_DIR}" bash -lc \
-  "cd '${REPO_DIR}' && npm ci --omit=dev=false"
+  "cd '${REPO_DIR}' && npm ci --include=dev"
 
 log "Instalando los tres motores de Playwright (Chromium + Firefox + WebKit)…"
 # Cada motor pesa ~350 MB. Los instalamos todos aunque el default sea
@@ -137,22 +146,26 @@ log "Compilando API + web + explorer…"
 sudo -u "${AUTOQA_USER}" env HOME="${REPO_DIR}" bash -lc \
   "cd '${REPO_DIR}' && npx prisma generate && npm --workspace apps/explorer run build"
 
-# --- 9. Validación user namespace (necesario para chromiumSandbox: true) ----
-if [ -r /proc/sys/kernel/unprivileged_userns_clone ]; then
-  val="$(cat /proc/sys/kernel/unprivileged_userns_clone)"
-  if [ "${val}" != "1" ]; then
-    log "AVISO: unprivileged_userns_clone=${val}. El sandbox de Chromium puede fallar."
-    log "  Arreglo: echo 'kernel.unprivileged_userns_clone=1' > /etc/sysctl.d/99-autoqa.conf && sysctl --system"
-  fi
-fi
-if [ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-  val="$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)"
-  if [ "${val}" = "1" ]; then
-    log "AVISO (Ubuntu 24.04): apparmor_restrict_unprivileged_userns=1 bloquea el sandbox."
-    log "  Arreglo temporal: sysctl -w kernel.apparmor_restrict_unprivileged_userns=0"
-    log "  Persistente: echo 'kernel.apparmor_restrict_unprivileged_userns=0' > /etc/sysctl.d/98-autoqa-userns.conf"
-  fi
-fi
+# --- 9. Nota sobre el sandbox de Chromium -----------------------------------
+# Antes esta sección comprobaba kernel.unprivileged_userns_clone y
+# kernel.apparmor_restrict_unprivileged_userns, y recomendaba ponerlos a 0.
+# Era un consejo equivocado y además dañino: todo lo que este worker lanza
+# corre con el sandbox DESACTIVADO a propósito —
+#   - explorer.ts y ux-runner.ts: chromiumSandbox: false + --no-sandbox
+#   - los runs de escenarios: `playwright test`, y Playwright ya trae
+#     chromiumSandbox en false por defecto
+# — así que relajar esos sysctl no habilitaba nada y sí abría el kernel a
+# cualquier otro proceso de la máquina. No los toques.
+#
+# El aislamiento real de este despliegue viene de otro sitio: un VPS dedicado
+# a esto, el usuario `autoqa` sin privilegios, la unidad systemd con
+# CapabilityBoundingSet vacío y ProtectSystem=strict, y url-guard bloqueando
+# rangos privados y endpoints de metadatos. Si quieres subir el nivel, el
+# siguiente paso que sí sirve es filtrar la salida con nftables, no abrir
+# namespaces.
 
 log "Listo. Siguiente paso: crear /etc/autoqa/explorer.env y la unidad systemd."
 log "Ver docs/EXPLORER_DEPLOY.md para los detalles."
+log "Cuando tengas el .env, compruébalo antes de arrancar el servicio:"
+log "  sudo -u ${AUTOQA_USER} bash -c 'set -a; . /etc/autoqa/explorer.env; set +a; \\"
+log "    PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_DIR} node ${REPO_DIR}/scripts/explorer-preflight.cjs'"

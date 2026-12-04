@@ -37,7 +37,11 @@ ProtectProc=invisible
 ProcSubset=pid
 LockPersonality=yes
 RestrictNamespaces=user pid mnt
-# Chromium necesita user namespaces para su sandbox: no se desactivan.
+# Chromium no usa su sandbox aquí (chromiumSandbox: false + --no-sandbox), así
+# que `user` no hace falta por el sandbox; se deja porque el zygote de Chromium
+# clona namespaces igualmente y quitarlo solo rompe arranques raros. Lo que NO
+# hay que hacer es relajar los sysctl de user namespaces del kernel: ver la
+# sección 9 de scripts/explorer-setup.sh.
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
 RemoveIPC=yes
