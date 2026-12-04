@@ -61,8 +61,6 @@ test('el prompt de casos manuales no ofrece verbos, y es correcto', async () => 
 
 // --- El descarte silencioso ------------------------------------------------
 
-const PASOS = [{ action: 'navigate: /carrito' }, { action: 'expect-text: Total' }];
-
 function routerQueDevuelve(scenarios) {
   return { dispatch: async () => ({ model: 't', text: JSON.stringify({ scenarios }) }) };
 }
