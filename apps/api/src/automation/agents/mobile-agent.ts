@@ -18,7 +18,8 @@ export async function runMobileAgent(ctx: AgentContext, deps: AgentDeps): Promis
     LINKED_REQUIREMENT_INSTRUCTION,
     '',
     'Traslada las historias seleccionadas a un navegador móvil emulado. Prioriza los tamaños, orientación, controles y flujos declarados en los requisitos. No inventes gestos, controles ni endpoints.',
-    'Usa el vocabulario navigate:/click:/click-text:/fill:/fill-label:/press:/expect-text:/expect-url: para los casos automatizables y el prefijo [MOBILE] en todos los títulos.',
+    'Usa el vocabulario navigate:/click:/click-text:/fill:/fill-label:/press:/check:/uncheck:/expect-text:/expect-url: para los casos automatizables y el prefijo [MOBILE] en todos los títulos.',
+    'Comprobaciones de estado disponibles, con selector CSS: expect-visible: (el elemento está a la vista), expect-hidden: (ya no está), expect-checked: (casilla marcada). Y expect-http-ok: <ruta> cuando el objetivo sea que una página responda 2xx.',
     'También disponibles para gestos y controles comunes en móvil: hover:/hover-text: (long-press simulado), scroll-into-view: (antes de tocar elementos fuera del viewport), select:/select-label: (<select data="valor">), drag-to: (con data="selector destino"), upload: (con data="fixture:png|jpg|pdf|txt|csv|json"; AutoQA genera el archivo, no inventes paths), open-tab:/close-tab: (con data=nombre corto [a-z][a-z0-9_-]{0,30}; usa tabScope: "<nombre>" en pasos subsiguientes para operar en la nueva pestaña).',
     'En cada fill o fill-label, usa el selector/etiqueta en action y el valor de prueba en el campo data del mismo paso. Ejemplo: {"action":"fill-label: Código postal","data":"110111"}.',
     'Prefiere click-text y fill-label sobre click y fill cuando el elemento tenga texto o etiqueta visible: sobreviven a cambios de clases/ids que un selector CSS no resiste.',
@@ -66,7 +67,10 @@ export async function runMobileAgent(ctx: AgentContext, deps: AgentDeps): Promis
       });
     if (!steps.length) { errors.push('mobile-' + index + '-sin-pasos'); continue; }
     const manual = s.mode === 'manual';
-    if (manual && ctx.documentTestTypesConfirmed) continue;
+    if (manual && ctx.documentTestTypesConfirmed) {
+      errors.push('mobile-' + index + '-solo-manual');
+      continue;
+    }
     const expectedResult = typeof s.expectedResult === 'string' ? s.expectedResult.slice(0, 2000) : null;
     if (manual && !expectedResult?.trim()) { errors.push('mobile-' + index + '-sin-resultado-esperado'); continue; }
     const hasAssertion = manual ? steps.some(step => step.expected?.trim()) : hasPlaywrightAssertion(steps);

@@ -168,6 +168,38 @@ export async function runDocumentAgents(
     }
   }
 
+  // Un requisito que ningun agente automatizable supo cubrir puede seguir
+  // siendo perfectamente ejecutable por una persona: descargar un PDF y
+  // abrirlo, girar un telefono, juzgar si algo se entiende. Antes la
+  // generacion se rendia aqui, y como un solo requisito sin prueba descarta
+  // el lote entero, se llevaba por delante todo lo demas que si habia salido.
+  //
+  // Solo corre si el proyecto selecciono casos manuales: generar un tipo de
+  // prueba que el usuario no pidio seria peor que no generar nada. El
+  // contexto se arma con los requisitos pendientes en vez de usar el del
+  // tipo manual, porque la gracia es ofrecerle justo los que nadie cubrio.
+  async function escalateToManual() {
+    if (!selected.includes('manual') || blocked.has('manual')) return;
+    const pending = uncovered().filter(requirement => {
+      const type = agentFor(requirement);
+      return !!type && type !== 'manual' && type !== 'compatibility';
+    });
+    if (!pending.length) return;
+    repairAttempted.add('manual');
+    const groups = Array.from({ length: Math.ceil(pending.length / coverageBatchSize) }, (_, index) =>
+      pending.slice(index * coverageBatchSize, (index + 1) * coverageBatchSize));
+    for (let offset = 0; offset < groups.length; offset += coverageConcurrency) {
+      await Promise.all(groups.slice(offset, offset + coverageConcurrency).map(async group => {
+        const outcome = await generate('manual', { ...ctx, requirements: group, completingCoverage: true });
+        for (const { id, title, externalKey } of group) {
+          // Si el agente manual lo cubrio, uncovered() ya no lo devuelve y
+          // este failure no llega al informe. Solo sobrevive el que fallo.
+          failures.set(id, { id, title, externalKey, issue: outcomeIssue(outcome.errors), type: 'manual' });
+        }
+      }));
+    }
+  }
+
   const initial = (type: AutomationTestType) => generate(type, agentContext(ctx, type, true, true));
   const baseTypes = requiredTypes.filter(type => type !== 'compatibility');
   await Promise.all(baseTypes.map(initial));
@@ -175,6 +207,7 @@ export async function runDocumentAgents(
   await repair(false);
   await Promise.all(baseTypes.filter(type => !outcomes.get(type)?.created && !repairAttempted.has(type)
     && !blocked.has(type) && outcomes.get(type)?.model !== 'not-called').map(initial));
+  await escalateToManual();
   if (requiredTypes.includes('compatibility')) await initial('compatibility');
   await repair(true);
 

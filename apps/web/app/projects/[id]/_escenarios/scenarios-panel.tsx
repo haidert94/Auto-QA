@@ -36,6 +36,7 @@ const generationIssues: Record<GenerationIssue, string> = {
   'missing-traceability': 'Las propuestas no tenían un vínculo válido a una historia o requisito.',
   'missing-assertion': 'Las propuestas no tenían una comprobación observable.',
   'no-cases': 'El agente no devolvió casos para estos requisitos.',
+  'manual-only': 'Solo salieron casos manuales y este proyecto no tiene seleccionados los casos manuales.',
   'agent-error': 'El agente no pudo producir casos válidos.',
   'coverage-changed': 'La prueba asociada cambió mientras se generaba el lote.'
 };
