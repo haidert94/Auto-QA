@@ -86,8 +86,7 @@ function crearServidor({ bug = null } = {}) {
   }
 
   function sesionDe(req, res) {
-    const cookies = leerCookies(req.headers.cookie);
-    let sid = cookies[COOKIE];
+    let sid = leerCookie(req.headers.cookie, COOKIE);
     if (!sid || !sesiones.has(sid)) {
       sid = crypto.randomUUID();
       sesiones.set(sid, nuevaSesion());
@@ -254,9 +253,9 @@ function crearServidor({ bug = null } = {}) {
 
     if (ruta === '/carrito/agregar' && metodo === 'POST') {
       const cuerpo = await leerFormulario(req);
-      const producto = PRODUCTOS_POR_ID.get(cuerpo.producto);
+      const producto = PRODUCTOS_POR_ID.get(cuerpo.get('producto'));
       if (!producto) { avisar(s, 'Ese producto no existe.', true); redirigir(res, '/carrito'); return; }
-      let cantidad = Number.parseInt(cuerpo.cantidad || '1', 10);
+      let cantidad = Number.parseInt(cuerpo.get('cantidad') || '1', 10);
       if (!Number.isFinite(cantidad) || cantidad < 1) cantidad = 1;
 
       const linea = s.carrito.find(i => i.id === producto.id);
@@ -278,8 +277,8 @@ function crearServidor({ bug = null } = {}) {
 
     if (ruta === '/carrito/cantidad' && metodo === 'POST') {
       const cuerpo = await leerFormulario(req);
-      const linea = s.carrito.find(i => i.id === cuerpo.producto);
-      let cantidad = Number.parseInt(cuerpo.cantidad || '1', 10);
+      const linea = s.carrito.find(i => i.id === cuerpo.get('producto'));
+      let cantidad = Number.parseInt(cuerpo.get('cantidad') || '1', 10);
       if (!Number.isFinite(cantidad) || cantidad < 1) cantidad = 1;
       // DEFECTO: cambiar la cantidad no la cambia.
       if (linea && !activo('cambiar-cantidad-no-tiene-efecto')) {
@@ -298,7 +297,7 @@ function crearServidor({ bug = null } = {}) {
       const cuerpo = await leerFormulario(req);
       // DEFECTO: eliminar no elimina.
       if (!activo('eliminar-no-quita-la-linea')) {
-        s.carrito = s.carrito.filter(i => i.id !== cuerpo.producto);
+        s.carrito = s.carrito.filter(i => i.id !== cuerpo.get('producto'));
       }
       redirigir(res, '/carrito');
       return;
@@ -306,7 +305,7 @@ function crearServidor({ bug = null } = {}) {
 
     if (ruta === '/carrito/cupon' && metodo === 'POST') {
       const cuerpo = await leerFormulario(req);
-      const codigo = String(cuerpo.cupon || '').trim().toUpperCase();
+      const codigo = String(cuerpo.get('cupon') || '').trim().toUpperCase();
       s.cupon = codigo || null;
       if (CUPONES[codigo]) {
         s.cuponValido = true;
@@ -327,13 +326,13 @@ function crearServidor({ bug = null } = {}) {
 
     if (ruta === '/login' && metodo === 'POST') {
       const cuerpo = await leerFormulario(req);
-      const usuario = buscarUsuario(s, cuerpo.email);
+      const usuario = buscarUsuario(s, cuerpo.get('email'));
       if (!usuario) { avisar(s, 'Correo o contraseña incorrectos.', true); redirigir(res, '/login'); return; }
       // DEFECTO: entra con cualquier contraseña si el correo existe.
       // DEFECTO: rechaza la contraseña correcta.
       const correcta = activo('acepta-cualquier-password') ? true
         : activo('rechaza-la-password-correcta') ? false
-          : String(cuerpo.password || '') === usuario.password;
+          : String(cuerpo.get('password') || '') === usuario.password;
       if (!correcta) { avisar(s, 'Correo o contraseña incorrectos.', true); redirigir(res, '/login'); return; }
       s.usuario = { email: usuario.email, nombre: usuario.nombre };
       avisar(s, `Hola, ${usuario.nombre}.`);
@@ -353,9 +352,9 @@ function crearServidor({ bug = null } = {}) {
 
     if (ruta === '/registro' && metodo === 'POST') {
       const cuerpo = await leerFormulario(req);
-      const email = String(cuerpo.email || '').trim().toLowerCase();
-      const nombre = String(cuerpo.nombre || '').trim();
-      const password = String(cuerpo.password || '');
+      const email = String(cuerpo.get('email') || '').trim().toLowerCase();
+      const nombre = String(cuerpo.get('nombre') || '').trim();
+      const password = String(cuerpo.get('password') || '');
       if (!email || !password) {
         avisar(s, 'El correo y la contraseña son obligatorios.', true);
         redirigir(res, '/registro');
@@ -386,7 +385,7 @@ function crearServidor({ bug = null } = {}) {
     if (ruta === '/perfil' && metodo === 'POST') {
       if (!s.usuario) { redirigir(res, '/login'); return; }
       const cuerpo = await leerFormulario(req);
-      const nombre = String(cuerpo.nombre || '').trim();
+      const nombre = String(cuerpo.get('nombre') || '').trim();
       // DEFECTO: guardar no cambia el nombre.
       if (nombre && !activo('perfil-no-guarda-el-nombre')) {
         s.usuario.nombre = nombre;
@@ -406,12 +405,12 @@ function crearServidor({ bug = null } = {}) {
       if (!s.usuario) { redirigir(res, '/login'); return; }
       const cuerpo = await leerFormulario(req);
       const usuario = buscarUsuario(s, s.usuario.email);
-      if (!usuario || String(cuerpo.actual || '') !== usuario.password) {
+      if (!usuario || String(cuerpo.get('actual') || '') !== usuario.password) {
         avisar(s, 'La contraseña actual no coincide.', true);
         redirigir(res, '/perfil');
         return;
       }
-      const nueva = String(cuerpo.nueva || '');
+      const nueva = String(cuerpo.get('nueva') || '');
       if (!nueva) { avisar(s, 'La contraseña nueva es obligatoria.', true); redirigir(res, '/perfil'); return; }
       // DEFECTO: dice que sí y deja la anterior en vigor.
       if (!activo('el-cambio-de-contrasena-no-aplica')) {
@@ -443,8 +442,8 @@ function crearServidor({ bug = null } = {}) {
       if (!s.usuario && !activo('checkout-sin-sesion')) { redirigir(res, '/login'); return; }
       const cuerpo = await leerFormulario(req);
       s.entrega = {
-        direccion: String(cuerpo.direccion || '').trim(),
-        ciudad: String(cuerpo.ciudad || '').trim(),
+        direccion: String(cuerpo.get('direccion') || '').trim(),
+        ciudad: String(cuerpo.get('ciudad') || '').trim(),
       };
       // DEFECTO: confirma con la dirección vacía.
       if (!s.entrega.direccion && !activo('checkout-acepta-direccion-vacia')) {
@@ -503,10 +502,10 @@ function crearServidor({ bug = null } = {}) {
 
     if (ruta === '/newsletter' && metodo === 'POST') {
       const cuerpo = await leerFormulario(req);
-      const marcada = cuerpo.acepto === 'si';
+      const marcada = cuerpo.get('acepto') === 'si';
       // DEFECTO: no mira la casilla, la suscripción queda inactiva igual.
       s.boletin = {
-        email: String(cuerpo.email || '').trim(),
+        email: String(cuerpo.get('email') || '').trim(),
         activa: activo('newsletter-ignora-la-casilla') ? false : marcada,
       };
       avisar(s, s.boletin.activa ? 'Te suscribimos al boletín.' : 'No te suscribimos al boletín.');
@@ -555,14 +554,19 @@ function crearServidor({ bug = null } = {}) {
 
 // --- Utilidades --------------------------------------------------------------
 
-function leerCookies(cabecera) {
-  const salida = {};
+// Devuelve UNA cookie por nombre, en vez de construir un objeto con todas.
+// No es estilo: escribir `salida[nombre] = valor` con el nombre sacado de la
+// cabecera es inyección de propiedades —una cookie llamada `__proto__` toca el
+// prototipo—, y CodeQL lo marca con razón (js/remote-property-injection).
+// Aquí solo se necesita una cookie, así que la forma segura es también la
+// más corta.
+function leerCookie(cabecera, nombre) {
   for (const parte of String(cabecera || '').split(';')) {
     const corte = parte.indexOf('=');
     if (corte < 0) continue;
-    salida[parte.slice(0, corte).trim()] = parte.slice(corte + 1).trim();
+    if (parte.slice(0, corte).trim() === nombre) return parte.slice(corte + 1).trim();
   }
-  return salida;
+  return null;
 }
 
 function leerCuerpo(req) {
@@ -585,12 +589,14 @@ function leerCuerpo(req) {
 // contacto, y ese no necesita sus campos de texto, solo saber si vino un
 // archivo. Un parser de multipart aquí sería la parte más frágil del archivo
 // a cambio de nada.
+//
+// Devuelve el URLSearchParams tal cual y no un objeto. Volcarlo a `{}` campo a
+// campo es el mismo patrón de inyección de propiedades que en leerCookie: el
+// nombre del campo lo elige quien manda el formulario. Con `.get()` no hay
+// escritura dinámica que valga, y además queda explícito qué campo se lee.
 async function leerFormulario(req) {
   const crudo = await leerCuerpo(req);
-  const params = new URLSearchParams(crudo.toString('utf8'));
-  const salida = {};
-  for (const [clave, valor] of params) salida[clave] = valor;
-  return salida;
+  return new URLSearchParams(crudo.toString('utf8'));
 }
 
 /**
