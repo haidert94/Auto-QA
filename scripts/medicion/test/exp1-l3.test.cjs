@@ -366,3 +366,40 @@ test('stopVariant es idempotente y no falla sin handle', async () => {
   await stopVariant(handle);
   await stopVariant(handle);
 });
+
+// --- Validación de certificado en la sonda de vida ---------------------------
+// CodeQL marcó un `rejectUnauthorized: false` en responds(). Se quitó: ahora un
+// error DE CERTIFICADO cuenta como "sí contesta", porque que el handshake
+// llegue a rechazar un certificado ya prueba que hay un servidor ahí. Un error
+// de conexión sigue siendo "no contesta".
+
+const { isCertificateError } = require('../exp1-l3.cjs');
+
+test('un certificado inválido significa que el origen SÍ contesta', () => {
+  for (const code of [
+    'DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN',
+    'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'CERT_HAS_EXPIRED',
+    'ERR_TLS_CERT_ALTNAME_INVALID',
+  ]) {
+    assert.equal(isCertificateError(code), true, code + ' debería contar como vivo');
+  }
+});
+
+test('un error de conexión significa que el origen NO contesta', () => {
+  // Si estos contaran como vivos, startVariant daría por arrancada una variante
+  // muerta y el primer spec fallaría contra nada. Contra la mutante, ese fallo
+  // se leería como "atrapó el bug".
+  for (const code of ['ECONNREFUSED', 'ENOTFOUND', 'ECONNRESET', 'EHOSTUNREACH', 'ETIMEDOUT']) {
+    assert.equal(isCertificateError(code), false, code + ' no debería contar como vivo');
+  }
+  assert.equal(isCertificateError(undefined), false);
+  assert.equal(isCertificateError(null), false);
+});
+
+test('el script no desactiva la validación de certificados en ningún sitio', () => {
+  const { readFileSync } = require('node:fs');
+  const fuente = readFileSync(require.resolve('../exp1-l3.cjs'), 'utf8');
+  const ejecutable = fuente.split(/\r?\n/)
+    .filter(l => !l.trimStart().startsWith('//') && !l.trimStart().startsWith('*')).join('\n');
+  assert.ok(!ejecutable.includes('rejectUnauthorized'), 'volvió el rejectUnauthorized');
+});

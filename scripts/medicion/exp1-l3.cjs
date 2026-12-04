@@ -339,7 +339,30 @@ async function startVariant(command, origin, opts = {}) {
     (stderr ? `\n  stderr: ${stderr.trim().split('\n').slice(-5).join('\n  ')}` : ''));
 }
 
-/** ¿Contesta algo en ese origen? Cualquier respuesta HTTP vale; no juzgamos el status. */
+// Errores que prueban que hay ALGO escuchando y hablando TLS, aunque su
+// certificado no valga: lo emite un servidor, no una conexión fallida.
+const CERT_ERRORS = new Set([
+  'DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN', 'CERT_UNTRUSTED',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'UNABLE_TO_GET_ISSUER_CERT',
+  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY', 'CERT_HAS_EXPIRED', 'CERT_NOT_YET_VALID',
+  'ERR_TLS_CERT_ALTNAME_INVALID', 'HOSTNAME_MISMATCH',
+]);
+
+function isCertificateError(code) {
+  return CERT_ERRORS.has(String(code));
+}
+
+/**
+ * ¿Contesta algo en ese origen? Cualquier respuesta HTTP vale; no juzgamos el
+ * status, solo si el puerto está vivo.
+ *
+ * No desactivamos la validación del certificado (lo marcó CodeQL, con razón):
+ * en vez de eso, un error DE CERTIFICADO cuenta como "sí contesta". Para una
+ * sonda de vida es más correcto además de más seguro — que el handshake llegue
+ * a rechazar un certificado ya demuestra que hay un servidor ahí, y así una
+ * variante local con certificado autofirmado se detecta sin que este script
+ * acepte certificados inválidos en ninguna conexión real.
+ */
 function responds(origin) {
   return new Promise(resolve => {
     let url;
@@ -348,10 +371,9 @@ function responds(origin) {
     const req = client.request({
       hostname: url.hostname, port: url.port || (url.protocol === 'https:' ? 443 : 80),
       path: url.pathname || '/', method: 'GET', timeout: 2000,
-      rejectUnauthorized: false,
     }, res => { res.resume(); resolve(true); });
     req.on('timeout', () => { req.destroy(); resolve(false); });
-    req.on('error', () => resolve(false));
+    req.on('error', err => resolve(isCertificateError(err && err.code)));
     req.end();
   });
 }
@@ -403,5 +425,5 @@ if (require.main === module) {
 
 module.exports = {
   classifyFlow, summarize, validateManifest, measure, format, run, RUNGS,
-  startVariant, stopVariant, responds,
+  startVariant, stopVariant, responds, isCertificateError,
 };
