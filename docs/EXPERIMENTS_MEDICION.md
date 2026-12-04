@@ -19,13 +19,17 @@ Los motores de los experimentos 2 y 3 (`failure-diagnosis`, `flakiness-tracker`,
 
 ```powershell
 # Smoke test del harness (números conocidos; no mide el producto)
-node --test scripts/medicion/test/medicion.test.cjs
+npm.cmd run test:medicion
 
 # Experimentos sobre un dataset etiquetado (por defecto usa el seed de ejemplo)
 node scripts/medicion/exp2-diagnostico.cjs  [ruta/dataset.json]
 node scripts/medicion/exp2-flakiness.cjs    [ruta/dataset.json]
 node scripts/medicion/exp3-reparacion.cjs   [ruta/dataset.json]
 node scripts/medicion/exp1-generacion.cjs   <carpeta-con-specs>
+
+# Exp 1 L2/L3: levanta la app objetivo y sus mutantes, y mide si los specs
+# atrapan el bug sembrado. Necesita el manifiesto y la app; ver Experimento 1.
+npm.cmd run medicion:l3 -- <manifiesto.json>
 ```
 
 Los `fixtures/*.seed.json` son **ejemplos pequeños (6–8 casos)** solo para validar que el harness funciona. **No permiten concluir nada** del producto: cada runner lo advierte en pantalla si hay menos de 30 casos. Para medir de verdad, hay que **etiquetar a mano** un dataset real (ver "Cómo armar el dataset" en cada sección).
@@ -49,15 +53,31 @@ Los `fixtures/*.seed.json` son **ejemplos pequeños (6–8 casos)** solo para va
 
 **Qué corre hoy (offline):** `exp1-generacion.cjs` mide **L1** sobre una carpeta de specs y reporta la distribución de hallazgos del linter.
 
-**Protocolo online (L2–L4), pendiente de datos:**
-1. Elegir 3–5 apps objetivo con flujos de comportamiento conocido (p. ej. una app demo tipo *the-internet* / *saucedemo*, o una app seed local autorizada). Mínimo **30 flujos**.
+**Protocolo online (L2–L4):** lo corre `exp1-l3.cjs` (`npm.cmd run medicion:l3 -- <manifiesto.json>`).
+
+1. Elegir una app objetivo con flujos de comportamiento conocido y **código que podamos modificar**. Mínimo **30 flujos**.
 2. Para cada flujo: correr el pipeline de generación → guardar el spec.
-3. Ejecutar el spec contra la versión buena (L2) y contra una variante con **un** defecto sembrado (L3) usando Playwright directamente (no necesita la BD del producto).
-4. Registrar el peldaño alcanzado y las ediciones necesarias (L4).
+3. Sembrar **un** defecto de comportamiento por flujo, cada uno en su propia variante.
+4. Correr `medicion:l3`. Levanta la versión buena una vez, pasa todos los specs, y después levanta una mutante por flujo. Clasifica cada flujo en el peldaño más alto que alcanzó.
+5. Revisar cada spec a mano y anotar `editedLines` en el manifiesto. L4 no se puede inferir de una corrida: lo aporta quien revisaría el spec antes de mergearlo.
 
-**Bloqueo:** requiere una app objetivo + ejecutar el pipeline de generación (API + IA). No medible solo con los motores puros.
+**La mutante tiene que vivir en el MISMO origen que la buena.** No es una preferencia de diseño, es una restricción del código: `generateHarnessedSpec` hornea `test.use({ baseURL: '…' })` como literal y además inyecta un filtro de requests con el allowlist de hosts del entorno. Un spec apuntado a un segundo host no solo ignoraría el baseURL — su propio url-guard bloquearía la mutante, el spec fallaría, y ese fallo se leería como "atrapó el bug". Sería un L3 falso, que es exactamente lo que el experimento existe para no producir. Por eso el protocolo levanta **una variante a la vez** en el mismo `host:puerto`, y el runner se niega a correr si el manifiesto declara otro origen.
 
-**Hallazgo ya observado (hecho):** sobre `fixtures/ejemplo-specs`, el linter **no** detecta `page.fill('#pwd', 'password=Secr3t!')` como credencial literal (ver `malo.spec.ts`). Es el hueco de `SECRET_LITERAL` reportado en la auditoría: la regla exige que el valor venga entre comillas propias. Esto degrada L1 como salvaguarda.
+Consecuencia práctica: **una demo pública hosteada (saucedemo, the-internet) sirve para L2, no para L3**, porque no podemos sembrarle un defecto. La app objetivo tiene que ser una que corramos nosotros en dos variantes.
+
+**Lo que el runner no da por bueno:**
+- Pasar contra la buena sin poder ejecutar la mutante **no** cuenta como L3: sin la mutante no hay evidencia de que el test discrimine, y contarlo inflaría la métrica principal con casos no medidos.
+- Fallar contra la versión buena se queda en L2 y se reporta como "el spec está mal, no la app".
+- El **falso verde** (pasa también contra la mutante) se mide sobre los specs que llegaron a ejecutarse contra la mutante, no sobre el total: sobre el total, añadir specs que ni compilan bajaría la tasa y haría parecer más seguro un generador peor.
+- Con menos de 30 flujos el informe lo dice en pantalla y el resultado no es concluyente.
+
+**Formato del manifiesto:** `fixtures/exp1-l3.seed.json` es un ejemplo de 3 flujos para validar el arnés. Campos: `targetOrigin`, `goodCommand`, `flows[].id`, `flows[].spec`, `flows[].mutantCommand`, `flows[].editedLines` (`null` = sin etiquetar).
+
+**Estado:** el arnés está implementado y probado (29 pruebas, incluido el arranque y la parada reales de una variante contra un servidor de juguete). Falta la app objetivo con sus 30 flujos y sus mutantes, y correr el pipeline de generación con una API key de IA. **Sin eso, Exp 1 L3 sigue sin dato.**
+
+**Bloqueo:** app objetivo con código modificable + pipeline de generación (API + IA).
+
+**Hallazgo corregido (verificado 2026-12-03):** este doc decía que el linter **no** detectaba `page.fill('#pwd', 'password=Secr3t!')` como credencial literal. Ya lo detecta: el regex `SECRET_LITERAL` de `spec-linter.ts` cubre tanto `clave="valor"` como `clave=valor` pegado dentro de un string, y `malo.spec.ts` sale con `error:hardcoded-secret`. L1 sí está haciendo de salvaguarda en ese caso. La afirmación anterior quedó desfasada tras el ensanche de la regla (commit d4cffdb).
 
 **Umbral propuesto (a acordar):** para sostener "cubre al junior", `L3 sin edición ≥ 70%` y `falso-verde ≤ 2%` sobre ≥30 flujos. *Propuesta, no criterio del proyecto.*
 
@@ -170,7 +190,7 @@ El cuello de botella no es "falta un X %", es que **no se ha medido ninguno**. U
 
 ## Estado
 
-- **Hechos:** harness implementado y probado (smoke test 7/7); los 3 runners deterministas corren offline sobre seeds; Exp 1 reproduce en vivo el hueco del linter de credenciales.
+- **Hechos:** harness implementado y probado; los 3 runners deterministas corren offline sobre seeds. El runner de Exp 1 L2/L3 (`exp1-l3.cjs`) está implementado y probado, incluido el arranque y la parada reales de una variante. El hueco del linter de credenciales que este doc reportaba está cerrado y verificado.
 - **Hipótesis:** los umbrales propuestos; a validar/ajustar con el equipo.
-- **Bloqueos:** Exp 1 (L2–L4) y Exp 3 (protocolo completo) necesitan una app objetivo y correr el pipeline/runner.
+- **Bloqueos:** Exp 1 (L2–L4) y Exp 3 (protocolo completo) necesitan una **app objetivo cuyo código podamos modificar** (para sembrar los defectos), sus 30 flujos, y correr el pipeline de generación con una API key de IA. Ya no falta el runner: falta el dato.
 - **Sin verificar:** todo número sobre el producto real — los seeds no concluyen nada. Falta etiquetar datasets reales (≥30 casos cada uno).
