@@ -15,14 +15,17 @@
 const http = require('node:http');
 const path = require('node:path');
 const { PassThrough, Readable } = require('node:stream');
+const { handleHealth, installProcessHandlers, log } = require('./scripts/observability.cjs');
 
 const publicPort = Number(process.env.PORT || 8080);
+const startedAt = Date.now();
 const loopbackHosts = new Set([
   '127.0.0.1:' + publicPort,
   'localhost:' + publicPort,
 ]);
 
 async function main() {
+  installProcessHandlers();
   process.env.AUTOQA_INTERNAL_API_URL = 'http://127.0.0.1:' + publicPort + '/api';
 
   console.log('[startup] cargando NestJS');
@@ -43,10 +46,16 @@ async function main() {
   // únicos que envuelven el token en la cookie `autoqa_session` y
   // propagan sesión/CSRF; internamente proxean a NestJS vía accountFetch
   // → loopback patch → nestHandler en proceso.
-  const server = http.createServer((req, res) => nextHandle(req, res));
+  // /healthz se atiende aquí, antes de Next, para que responda aunque el
+  // handler de Next se quede atascado. No toca sesión ni base de datos.
+  const server = http.createServer((req, res) => {
+    if (handleHealth(req, res, startedAt)) return;
+    nextHandle(req, res);
+  });
 
   server.listen(publicPort, '0.0.0.0', () => {
     console.log('[startup] server escuchando en 0.0.0.0:' + publicPort);
+    log('info', 'server-listening', { port: publicPort, healthPath: '/healthz' });
   });
 }
 

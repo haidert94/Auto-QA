@@ -128,7 +128,11 @@ Para rotar el token: genéralo con `node -e "console.log(require('crypto').rando
 
 ## Operaciones y diagnóstico
 
+- **Salud del proceso: `GET /healthz`.** Responde `{"status":"ok","uptimeSeconds",…}` con `Cache-Control: no-store`. Lo atiende `server.js` **antes** de delegar en Next (`scripts/observability.cjs`), para que siga contestando aunque el handler de Next se atasque, que es justo cuando hace falta saberlo. No pide sesión, no toca la base de datos y no revela datos del negocio, así que sirve tal cual para un monitor de uptime externo. Un `uptimeSeconds` que se reinicia solo delata que el hosting está reciclando el proceso.
 - Logs runtime: op MCP `hosting_nodejs_runtime-logs` (`period: 1h` o `1d`), o hPanel.
+- **Eventos estructurados.** Además de los logs de NestJS (`logger: ['error','warn']`), el proceso emite una línea JSON por evento con `ts`, `level` y `event` (`server-listening`, `unhandled-rejection`, `uncaught-exception`). Se filtran con `grep '"event":"uncaught-exception"'` sobre la salida del hosting. No hay servicio externo a propósito: nada sale del servidor.
+- **Caídas del proceso.** Una promesa rechazada sin capturar se registra como `unhandled-rejection` y **el proceso sigue sirviendo** (registrar el listener desactiva el crash que Node 22 aplica por defecto; en un despliegue de un solo proceso tirar el sitio entero por una promesa suelta es peor). Una `uncaught-exception` sí termina con código 1, porque el estado ya no es fiable y conviene que el hosting levante un proceso limpio.
+- Todo lo que se escribe pasa por la redacción de `scripts/observability.cjs`: se sustituyen los valores de las variables secretas y el `usuario:clave` de cualquier URL, porque un stack de Prisma trae la cadena de conexión entera. Lo cubre `scripts/test/observability.test.cjs`.
 - Estado del último build: `hosting_get-deployment` o hPanel.
 - Variables (solo claves, valores enmascarados): `hosting_nodejs_list-environment-variables`.
 - `replace-environment-variables` reemplaza TODO el set: para cambiar una sola variable sin riesgo de borrar las demás, editarla en hPanel.
@@ -143,6 +147,7 @@ Antes de modificar `server.js` o cualquier cosa que corra en Hostinger, verifica
 4. Sus dependencias están en `dependencies`, no `devDependencies` (estas últimas se descartan en runtime).
 5. Si expone un nuevo endpoint externo de NestJS, tiene un Next route proxy en `apps/web/app/api/<path>/route.ts`.
 6. Si toca el parche de fetch, sigue drenando streams de `init.body` y leyendo `res.statusCode` del propio objeto.
+7. Si añade un fichero que se carga en el arranque (como `scripts/observability.cjs`), está en el array `payload` de [`.github/workflows/ci.yml`](../.github/workflows/ci.yml). Ese array lista los ficheros uno a uno: lo que no esté ahí viaja fuera del paquete de release y el proceso muere con `MODULE_NOT_FOUND` al desplegarlo. Hostinger clona el repositorio y no sufre esto, así que el fallo solo aparece por la vía del paquete firmado.
 
 
 ## Validación de la automatización con GitHub Actions
