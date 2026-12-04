@@ -83,7 +83,7 @@
     "lighthouse": "^12.8.2",
     "mammoth": "^1.13.0",
     "multer": "2.5.0",
-    "pdf-parse": "^1.1.4",
+    "pdf-parse": "^2.4.5",
     "pixelmatch": "^6.0.0",
     "pngjs": "^7.0.0",
     "prisma": "^6.9.0"
