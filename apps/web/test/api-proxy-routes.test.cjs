@@ -45,6 +45,13 @@ const llamadas = [
     'apps/web/app/projects/[id]/_datos/data-fixtures-panel.tsx'],
   ['GET', `/api/projects/${project}/automation/types?scope=pending`,
     'apps/web/app/projects/[id]/automatizacion/automate/page.tsx'],
+  // Los dos CSV se piden por navegación del navegador (<a download>), no con
+  // fetch, así que no aparecían en ninguna búsqueda de llamadas de cliente.
+  // Estuvieron devolviendo 404 desde que se añadió el panel de reportes.
+  ['GET', `/api/projects/${project}/report/risk.csv`,
+    'apps/web/app/projects/[id]/reporte/page.tsx'],
+  ['GET', `/api/projects/${project}/report/autorepair.csv`,
+    'apps/web/app/projects/[id]/reporte/page.tsx'],
 ];
 
 let web;

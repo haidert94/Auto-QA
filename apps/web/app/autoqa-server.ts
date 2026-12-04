@@ -126,9 +126,15 @@ export function allowedOrigin(request: Request) {
 }
 
 export function responseCopy(response: Response) {
-  return new Response(response.body, { status: response.status, headers: {
+  const headers = new Headers({
     'Content-Type': response.headers.get('content-type') ?? 'application/json', 'Cache-Control': 'no-store',
-  } });
+  });
+  // Las descargas (CSV, traces .zip, exports PDF/XLSX, informes JSON) nombran
+  // el fichero desde la API con Content-Disposition. Sin reenviarlo, el
+  // navegador guardaba todo con el último segmento de la URL.
+  const disposition = response.headers.get('content-disposition');
+  if (disposition) headers.set('Content-Disposition', disposition);
+  return new Response(response.body, { status: response.status, headers });
 }
 
 export function failure(message: string, status: number) {
