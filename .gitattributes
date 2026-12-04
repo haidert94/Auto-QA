@@ -1,3 +1,5 @@
 *.sh text eol=lf
 server.js text eol=lf
 scripts/*.mjs text eol=lf
+# Una unidad systemd con CRLF rompe en Linux: systemd leería "User=autoqa\r".
+scripts/*.service text eol=lf
