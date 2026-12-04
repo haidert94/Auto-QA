@@ -167,5 +167,10 @@ sudo -u "${AUTOQA_USER}" env HOME="${REPO_DIR}" bash -lc \
 log "Listo. Siguiente paso: crear /etc/autoqa/explorer.env y la unidad systemd."
 log "Ver docs/EXPLORER_DEPLOY.md para los detalles."
 log "Cuando tengas el .env, compruébalo antes de arrancar el servicio:"
-log "  sudo -u ${AUTOQA_USER} bash -c 'set -a; . /etc/autoqa/explorer.env; set +a; \\"
-log "    PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_DIR} node ${REPO_DIR}/scripts/explorer-preflight.cjs'"
+# systemd-run y no `. fichero`: el `.` de bash interpreta el valor como código,
+# y un & (toda URL de Neon lleva varios) deja DATABASE_URL vacía sin avisar.
+log "  sudo systemd-run --pipe --wait --quiet --collect --uid=${AUTOQA_USER} \\"
+log "    -p WorkingDirectory=${REPO_DIR} \\"
+log "    -p EnvironmentFile=/etc/autoqa/explorer.env \\"
+log "    -p Environment=PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_DIR} \\"
+log "    /usr/bin/node ${REPO_DIR}/scripts/explorer-preflight.cjs"
