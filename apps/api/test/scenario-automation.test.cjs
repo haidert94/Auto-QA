@@ -63,7 +63,7 @@ test('prepara un escenario en lenguaje natural, guarda la versión y reutiliza s
   let calls = 0;
   const { row, service, runs } = fixture(async ({ operation, prompt, organizationId }) => {
     calls++;
-    assert.equal(operation, 'scenario-generation');
+    assert.equal(operation, 'automation-codegen');
     assert.equal(organizationId, workspace.organizationId);
     assert.match(prompt, /Abre la página de inicio/);
     assert.ok(!prompt.includes('fixture-input'));

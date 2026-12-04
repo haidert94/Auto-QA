@@ -83,6 +83,7 @@ export class ClaudeProvider implements AiProvider {
     switch (this.model) {
       case 'claude-haiku-5-5': return 'claude-haiku-5-5';
       case 'claude-sonnet-5-5': return 'claude-sonnet-5-5';
+      case 'claude-opus-5-5': return 'claude-opus-5-5';
       default: throw new Error('Modelo no soportado por ClaudeProvider: ' + this.model);
     }
   }

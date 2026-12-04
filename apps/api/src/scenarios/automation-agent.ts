@@ -126,7 +126,9 @@ export async function prepareWithAgent(
   if (!steps.length || steps.length > MAX_SOURCE_STEPS) return null;
   const response = await router.dispatch({
     ...context,
-    operation: 'scenario-generation',
+    // Operación propia, no scenario-generation: esto emite código que se
+    // ejecuta contra el entorno del cliente y va en el modelo más capaz.
+    operation: 'automation-codegen',
     runKey: null,
     systemPrompt: 'Eres especialista en QA funcional autorizado. Devuelve exclusivamente el esquema JSON de acciones solicitado.',
     prompt: buildAgentPrompt(scenario, steps),

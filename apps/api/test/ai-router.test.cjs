@@ -27,16 +27,35 @@ function withEnv(env, fn) {
   }
 }
 
-test('estimateCost: Haiku 1k in / 500 out → 12 COP', () => {
+test('estimateCost: Haiku 1k in / 500 out → 2 COP', () => {
   const cost = estimateCost('claude-haiku-5-5', 1000, 500);
-  // (1000 * 3280 + 500 * 16400) / 1_000_000 = 3.28 + 8.2 = 11.48 → ceil 12
-  assert.equal(cost, 12);
+  // (1000 * 410 + 500 * 2050) / 1_000_000 = 0.41 + 1.025 = 1.435 → ceil 2
+  assert.equal(cost, 2);
 });
 
-test('estimateCost: Sonnet 5k in / 2k out → ~185 COP', () => {
+test('estimateCost: Sonnet 5k in / 2k out → 123 COP', () => {
   const cost = estimateCost('claude-sonnet-5-5', 5000, 2000);
-  // (5000 * 12300 + 2000 * 61500) / 1_000_000 = 61.5 + 123 = 184.5 → 185
-  assert.equal(cost, 185);
+  // (5000 * 8200 + 2000 * 41000) / 1_000_000 = 41 + 82 = 123
+  assert.equal(cost, 123);
+});
+
+test('estimateCost: Opus 1k in / 1k out → 99 COP', () => {
+  const cost = estimateCost('claude-opus-5-5', 1000, 1000);
+  // (1000 * 16400 + 1000 * 82000) / 1_000_000 = 16.4 + 82 = 98.4 → ceil 99
+  assert.equal(cost, 99);
+});
+
+test('las tarifas corresponden al catálogo vigente, no a la generación anterior', () => {
+  // Estuvieron con los precios de Haiku 4.5 (0.80/4.00) y Sonnet 4.5
+  // (3.00/15.00), que cobraban al cliente hasta 8x el consumo real de su
+  // cuota mensual. TRM 4100 COP/USD, la misma de todas las filas.
+  const usd = (cop) => cop / 4100;
+  assert.equal(usd(PRICING_COP_PER_MTOK['claude-haiku-5-5'].input), 0.1);
+  assert.equal(usd(PRICING_COP_PER_MTOK['claude-haiku-5-5'].output), 0.5);
+  assert.equal(usd(PRICING_COP_PER_MTOK['claude-sonnet-5-5'].input), 2);
+  assert.equal(usd(PRICING_COP_PER_MTOK['claude-sonnet-5-5'].output), 10);
+  assert.equal(usd(PRICING_COP_PER_MTOK['claude-opus-5-5'].input), 4);
+  assert.equal(usd(PRICING_COP_PER_MTOK['claude-opus-5-5'].output), 20);
 });
 
 test('estimateCost: rule-based siempre 0', () => {
@@ -44,7 +63,7 @@ test('estimateCost: rule-based siempre 0', () => {
 });
 
 test('PRICING tiene entrada para todos los modelos soportados', () => {
-  const required = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'gpt-4o', 'gpt-4o-mini', 'rule-based'];
+  const required = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'gpt-4o', 'gpt-4o-mini', 'rule-based'];
   for (const m of required) {
     assert.ok(PRICING_COP_PER_MTOK[m], 'falta tarifa para ' + m);
     assert.ok('input' in PRICING_COP_PER_MTOK[m]);
@@ -64,18 +83,44 @@ test('RuleBasedProvider devuelve fallback con usedFallback=true', async () => {
 });
 
 test('RuleBasedProvider cubre todas las operaciones', async () => {
+  // Recorre las operaciones declaradas en el router, no una lista a mano:
+  // RESPONSES es Record<string, string>, así que tsc no avisa si se añade
+  // una operación y nadie le escribe el mensaje de fallback. El genérico
+  // ("Operación no cubierta") es el que delata el olvido.
   const provider = new RuleBasedProvider();
-  for (const op of ['document-analysis', 'scenario-generation', 'failure-explanation', 'document-classification']) {
+  const operaciones = Object.keys(MODEL_BY_OPERATION);
+  assert.ok(operaciones.length >= 6, 'se esperaban al menos 6 operaciones');
+  for (const op of operaciones) {
     const response = await provider.complete({ operation: op, prompt: '' });
     assert.ok(response.text.length > 0, 'sin texto para ' + op);
+    assert.doesNotMatch(response.text, /no cubierta por el fallback/,
+      op + ' no tiene mensaje propio en RuleBasedProvider');
   }
 });
 
-test('MODEL_BY_OPERATION asigna Haiku a tareas simples y Sonnet a complejas', () => {
+test('MODEL_BY_OPERATION: Haiku solo clasifica, Sonnet lo que lee el cliente, Opus el código', () => {
   assert.equal(MODEL_BY_OPERATION['document-classification'], 'claude-haiku-5-5');
-  assert.equal(MODEL_BY_OPERATION['failure-explanation'], 'claude-haiku-5-5');
-  assert.equal(MODEL_BY_OPERATION['document-analysis'], 'claude-haiku-5-5');
+  // Estas dos estaban en Haiku: son texto que el cliente lee y cita.
+  assert.equal(MODEL_BY_OPERATION['failure-explanation'], 'claude-sonnet-5-5');
+  assert.equal(MODEL_BY_OPERATION['document-analysis'], 'claude-sonnet-5-5');
   assert.equal(MODEL_BY_OPERATION['scenario-generation'], 'claude-sonnet-5-5');
+  assert.equal(MODEL_BY_OPERATION['ux-analysis'], 'claude-sonnet-5-5');
+  // La generación de código Playwright va en Opus y en una operación
+  // propia: si volviera a scenario-generation, los cuatro agentes de
+  // escenarios se irían a Opus con ella.
+  assert.equal(MODEL_BY_OPERATION['automation-codegen'], 'claude-opus-5-5');
+  assert.notEqual(MODEL_BY_OPERATION['scenario-generation'], 'claude-opus-5-5');
+});
+
+test('automation-codegen tiene override por env propio y respeta la cascada', () => {
+  withEnv({ AUTOQA_AI_MODEL_CODEGEN: 'gpt-4o' }, () => {
+    assert.equal(modelForOperation('automation-codegen'), 'gpt-4o');
+    // El override de codegen no toca a los agentes de escenarios.
+    assert.equal(modelForOperation('scenario-generation'), 'claude-sonnet-5-5');
+  });
+  withEnv({ AUTOQA_AI_MODEL_CODEGEN: 'claude-opus-5-5-inventado' }, () => {
+    assert.equal(modelForOperation('automation-codegen'), 'claude-opus-5-5');
+  });
 });
 
 test('modelForOperation respeta el override por env var', () => {
@@ -96,6 +141,7 @@ test('modelForOperation ignora valores inválidos en env', () => {
 test('ALTERNATIVE_MODEL mapea Claude ↔ OpenAI con calidad equivalente', () => {
   assert.equal(ALTERNATIVE_MODEL['claude-haiku-5-5'], 'gpt-4o-mini');
   assert.equal(ALTERNATIVE_MODEL['claude-sonnet-5-5'], 'gpt-4o');
+  assert.equal(ALTERNATIVE_MODEL['claude-opus-5-5'], 'gpt-4o');
   assert.equal(ALTERNATIVE_MODEL['gpt-4o-mini'], 'claude-haiku-5-5');
   assert.equal(ALTERNATIVE_MODEL['gpt-4o'], 'claude-sonnet-5-5');
   assert.equal(ALTERNATIVE_MODEL['rule-based'], null);
