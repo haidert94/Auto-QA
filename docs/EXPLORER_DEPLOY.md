@@ -203,9 +203,11 @@ nunca arranca, un escenario que falla por una sesión que no se pudo descifrar.
 El script de comprobación previa lo dice antes:
 
 ```bash
-sudo -u autoqa bash -c 'set -a; . /etc/autoqa/explorer.env; set +a; \
-  PLAYWRIGHT_BROWSERS_PATH=/var/lib/autoqa/playwright-browsers \
-  node /opt/autoqa/scripts/explorer-preflight.cjs'
+sudo systemd-run --pipe --wait --quiet --collect --uid=autoqa \
+  -p WorkingDirectory=/opt/autoqa \
+  -p EnvironmentFile=/etc/autoqa/explorer.env \
+  -p Environment=PLAYWRIGHT_BROWSERS_PATH=/var/lib/autoqa/playwright-browsers \
+  /usr/bin/node /opt/autoqa/scripts/explorer-preflight.cjs
 ```
 
 Comprueba la versión de Node, `DATABASE_URL`, que la configuración de S3 esté
@@ -216,9 +218,18 @@ apagada) o `FALLO` (no va a funcionar), y sale con código 1 si hay algún
 fallo. No imprime ningún valor de secreto, así que su salida se puede pegar en
 un ticket.
 
-Si alguna línea del .env tiene un valor con espacios, entrecómillalo. systemd
-lo acepta sin comillas, pero el `.` del comando de arriba no, y verás un
-`command not found` con la segunda palabra del valor.
+Se usa `systemd-run` con el mismo `EnvironmentFile` que la unidad a
+propósito: comprueba el entorno **tal y como lo va a montar systemd**, no una
+aproximación.
+
+No lo sustituyas por `bash -c 'set -a; . /etc/autoqa/explorer.env; ...'`. systemd
+trata cada línea del fichero como `CLAVE=valor` literal, pero el `.` de bash la
+interpreta como código: un `&` en el valor separa comandos, y la URL de Neon
+lleva varios (`?sslmode=require&channel_binding=require`). El resultado es que
+`DATABASE_URL` queda **vacía** y el preflight informa de un fallo que no existe.
+Falla en silencio, sin error de sintaxis. Un valor con espacios da el mismo
+problema por otra vía: `command not found` con la segunda palabra.
+(Verificado en el VPS el 2026-12-04.)
 
 ### 6. Instalar la unidad systemd
 

@@ -9,7 +9,10 @@ import { runnableQualityAttempt, suiteAttempt } from './quality-attempt';
 
 // chrome-launcher v1 y lighthouse v12 son ESM; el explorer está en CJS
 // (Node16 module). Los cargamos con import() dinámico.
-type LaunchedChrome = { port: number; kill(): Promise<void> };
+// `kill(): void` es lo que declara chrome-launcher 1.2.3 de verdad. Antes aquí
+// ponía `Promise<void>`, y como el módulo se carga con un cast el compilador se
+// creía la versión falsa: ver stopChrome.
+type LaunchedChrome = { port: number; kill(): void };
 
 export type AuditClaim = {
   id: string;
@@ -31,7 +34,16 @@ export async function runAudit(
   let chrome: LaunchedChrome | null = null;
   let closing: Promise<void> | undefined;
   function stopChrome() {
-    if (chrome) closing ??= chrome.kill().catch(() => {});
+    if (!chrome) return;
+    const lanzado = chrome;
+    // chrome-launcher 1.2.3 declara `kill(): void`: NO devuelve promesa. El
+    // `.catch()` que había aquí lanzaba "Cannot read properties of undefined
+    // (reading 'catch')" en el finally de CADA auditoría, y como era el
+    // finally, ese TypeError sustituía al resultado real de la auditoría.
+    // Visto en el journal del VPS el 2026-12-04. El tipo local mentía al
+    // compilador (`kill(): Promise<void>`), por eso tsc nunca lo vio.
+    // El IIFE async convierte también un throw síncrono en rechazo.
+    closing ??= (async () => { await lanzado.kill(); })().catch(() => {});
   }
   signal?.addEventListener('abort', stopChrome, { once: true });
   try {
