@@ -7,3 +7,8 @@ dist
 
 .autoqa/
 apps/web/tsconfig.tsbuildinfo
+
+# Captura que deja la sonda de navegador de la app objetivo (no es evidencia).
+app-objetivo.png
+# Los specs de la medición los genera AutoQA; no se versionan.
+scripts/medicion/specs-generados/*.spec.ts

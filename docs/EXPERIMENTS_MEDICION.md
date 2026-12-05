@@ -71,11 +71,44 @@ Consecuencia práctica: **una demo pública hosteada (saucedemo, the-internet) s
 - El **falso verde** (pasa también contra la mutante) se mide sobre los specs que llegaron a ejecutarse contra la mutante, no sobre el total: sobre el total, añadir specs que ni compilan bajaría la tasa y haría parecer más seguro un generador peor.
 - Con menos de 30 flujos el informe lo dice en pantalla y el resultado no es concluyente.
 
-**Formato del manifiesto:** `fixtures/exp1-l3.seed.json` es un ejemplo de 3 flujos para validar el arnés. Campos: `targetOrigin`, `goodCommand`, `flows[].id`, `flows[].spec`, `flows[].mutantCommand`, `flows[].editedLines` (`null` = sin etiquetar).
+**Formato del manifiesto:** `scripts/medicion/fixtures/exp1-l3.seed.json` es un ejemplo de 3 flujos para validar el arnés. Campos: `targetOrigin`, `goodCommand`, `flows[].id`, `flows[].spec`, `flows[].mutantCommand`, `flows[].editedLines` (`null` = sin etiquetar).
 
-**Estado:** el arnés está implementado y probado (29 pruebas, incluido el arranque y la parada reales de una variante contra un servidor de juguete). Falta la app objetivo con sus 30 flujos y sus mutantes, y correr el pipeline de generación con una API key de IA. **Sin eso, Exp 1 L3 sigue sin dato.**
+#### La app objetivo: «Tienda Pedal»
 
-**Bloqueo:** app objetivo con código modificable + pipeline de generación (API + IA).
+Una tienda pequeña escrita para este experimento, en `scripts/medicion/objetivo/`. Node puro, sin dependencias, sin JavaScript de cliente: cada acción es un POST con redirección 303, así que el estado de la página es función de la URL y de la cookie. Esa austeridad quita del medio los fallos intermitentes, que el informe no sabe distinguir de un spec malo.
+
+- **30 flujos** de comportamiento conocido: autenticación, catálogo y búsqueda, carrito, checkout, cuenta, boletín, contacto y una ruta de estado.
+- **30 defectos sembrados**, uno por flujo, en `objetivo/defectos.js`. El mismo binario sirve la buena y las mutantes: `--bug=<id>`, una cada vez. Con un id que no esté en el registro **el proceso no arranca**, a propósito: si arrancara serviría la versión buena creyéndose mutante, el spec pasaría contra ella y el informe lo llamaría falso verde, acusando al generador de un problema del manifiesto.
+- **Requisitos:** `scripts/medicion/fixtures/tienda-pedal-requisitos.csv`, RF-01..RF-30, uno por flujo y en el mismo orden. Es lo que se sube a AutoQA para generar. Declara la categoría «Funcional web» por fila, y el revisor documental no le ve ningún otro tipo: así genera un solo agente y la medición mide a ese agente.
+- **Manifiesto:** `scripts/medicion/fixtures/exp1-l3.tienda-pedal.json`.
+- **Tierra firme:** `scripts/medicion/test/app-objetivo.test.cjs` comprueba, flujo por flujo y sin navegador, que la invariante **se cumple** contra la buena y **no se cumple** con su defecto. Sin eso el experimento no es creíble en ninguna de las dos direcciones: un defecto que no se nota produce falsos verdes que culpan al generador, y un defecto que rompe la app entera sube L3 con aciertos que no son aciertos. Hay además tres comprobaciones de consistencia entre registro, servidor y manifiesto, para que un id mal escrito salte ahí y no en forma de métrica envenenada.
+- **Sonda de navegador:** `app-objetivo.e2e.cjs` (fuera del glob de CI). Tres flujos y una mutante, solo para verificar que la app se conduce con un navegador de verdad. **No es medición:** escribir nosotros los 30 specs sería el bucle cerrado de Exp 1b y daría un L3 trivialmente perfecto y falso.
+
+**Sesgo conocido y declarado:** la app está construida para ser fácil de localizar — cada elemento lleva a la vez `id`, `name`, `<label for>` y texto visible claro. Es deliberado: sin exploración previa el generador no tiene inventario de elementos, y con varias pistas apuntando al mismo sitio un fallo en L2 señala el razonamiento del modelo y no la lotería del selector. Pero significa que el número que salga mide al generador **sobre una app bien construida**, que es el caso optimista. Una app real con `div`s anónimos daría peor.
+
+#### Tres restricciones del propio producto que condicionan la corrida
+
+Salieron de leer el código, no de suponer, y las tres cambian el resultado si se ignoran:
+
+1. **El origen no puede llevar puerto ni ser una IP literal.** El spec generado hornea su propio url-guard (`generateHarnessedSpec`) y ese guard corta toda URL con `port` no vacío o con hostname IPv4, en **todas** las peticiones, incluida la primera navegación. Servir la app en `http://127.0.0.1:4700` —como sugería el ejemplo del manifiesto semilla— haría fallar los 30 specs contra la versión **buena**, y el informe lo leería como «el spec está mal, no la app». De ahí que el manifiesto use un nombre de host en el puerto 80.
+2. **El entorno necesita la escritura autorizada.** Ese mismo guard aborta cualquier petición que no sea GET/HEAD/OPTIONS si el entorno no trae `allowWrites`. Sin eso no se envía ni un formulario y todo flujo con POST muere antes de empezar. Las redirecciones tras POST tienen que ser 303 (un 307 también se aborta); la app ya redirige siempre con 303.
+3. **Las credenciales literales las bloquea el linter.** `SECRET_LITERAL` marca `error:hardcoded-secret` cuando ve una clave sensible seguida de `:` o `=` y un valor, y eso deja el spec en L0. Las formas que un spec de login produce normalmente —`page.fill('#password', 'Vuelta2026')`, o el paso DSL como comentario— **no** disparan la regla (comprobado contra el linter real); la que sí la dispara es escribir `contraseña: Vuelta2026`. Por eso los criterios del CSV nombran la credencial sin dos puntos, y hay una prueba que falla si alguien los reescribe en esa forma. Aun así el riesgo no es cero: si el modelo escribe esa forma por su cuenta, ese flujo cae a L0 por el linter y no por su razonamiento. Hay que leerlo así en el informe.
+
+#### Dónde se sirve la app
+
+**En la máquina de medición, como `http://localhost`.** Es lo que declara el manifiesto. Tres detalles verificados el 2026-12-04, cada uno de los cuales habría costado una corrida entera:
+
+- El puerto 80 se liga en Windows **sin privilegios de administrador**, así que no hace falta nada especial para cumplir la regla de «hostname sin puerto».
+- `http://objetivo.localhost` **no sirve**, aunque parezca más limpio: Chromium resuelve cualquier `algo.localhost` por su cuenta, pero Node no —`dns.lookup('objetivo.localhost')` da `ENOTFOUND` en Windows—, y `startVariant` sondea el origen con `http.request` antes de pasarle ningún spec. La corrida abortaría con «la variante no respondió» sin medir ni un flujo. Lo mismo vale para un nombre en el archivo `hosts` si la máquina que mide no es la que lo tiene. Hay una prueba que rechaza esos nombres en el manifiesto.
+- La variante tiene que ligar **`0.0.0.0`** (el valor por omisión). Con `::`, la sonda del arnés no la encuentra.
+
+**No en el VPS del worker.** `EXPLORER_DEPLOY.md` lo dice y la razón no es de estilo: Chromium corre ahí **sin sandbox** a propósito, así que el aislamiento lo da la máquina, y lo que acota el riesgo es que el VPS no tenga nada más. Un escape del navegador llega al usuario `autoqa` y de ahí a `DATABASE_URL` y `AUTOQA_SECRET_KEY`. Poner ahí una app con defectos sembrados, que además ese mismo Chromium va a recorrer, es exactamente la mezcla que ese documento prohíbe.
+
+**Consecuencia: la primera corrida va sin exploración previa.** El guard asíncrono de `url-guard` resuelve DNS y rechaza loopback, así que el explorador no puede recorrer una app local y `elementInventory` llega vacío a los agentes. Degradan con gracia, pero el modelo escribe los selectores a ciegas. El número que salga es un **piso**, no el número del producto: la configuración real incluye exploración. Si el piso ya pasa el umbral, la pregunta está resuelta sin exponer nada; si no lo pasa, hace falta repetirlo con exploración —y eso pide un host público en una máquina **distinta** de la del worker— antes de concluir nada sobre el modelo, porque un L2 alto sin inventario puede ser lotería de selectores y no razonamiento.
+
+**Estado:** el arnés está implementado y probado (29 pruebas, incluido el arranque y la parada reales de una variante contra un servidor de juguete). La app objetivo, sus 30 mutantes y el documento de requisitos ya existen y están verificados (68 pruebas). Falta **correr el pipeline de generación con una API key de IA** y traer los 30 specs a `scripts/medicion/specs-generados/`. **Sin eso, Exp 1 L3 sigue sin dato.**
+
+**Bloqueo:** pipeline de generación (proyecto en AutoQA con el entorno apuntando a la app y la escritura autorizada + IA). Ya no falta la app objetivo.
 
 **Hallazgo corregido (verificado 2026-12-03):** este doc decía que el linter **no** detectaba `page.fill('#pwd', 'password=Secr3t!')` como credencial literal. Ya lo detecta: el regex `SECRET_LITERAL` de `spec-linter.ts` cubre tanto `clave="valor"` como `clave=valor` pegado dentro de un string, y `malo.spec.ts` sale con `error:hardcoded-secret`. L1 sí está haciendo de salvaguarda en ese caso. La afirmación anterior quedó desfasada tras el ensanche de la regla (commit d4cffdb).
 
@@ -190,7 +223,7 @@ El cuello de botella no es "falta un X %", es que **no se ha medido ninguno**. U
 
 ## Estado
 
-- **Hechos:** harness implementado y probado; los 3 runners deterministas corren offline sobre seeds. El runner de Exp 1 L2/L3 (`exp1-l3.cjs`) está implementado y probado, incluido el arranque y la parada reales de una variante. El hueco del linter de credenciales que este doc reportaba está cerrado y verificado.
+- **Hechos:** harness implementado y probado; los 3 runners deterministas corren offline sobre seeds. El runner de Exp 1 L2/L3 (`exp1-l3.cjs`) está implementado y probado, incluido el arranque y la parada reales de una variante. El hueco del linter de credenciales que este doc reportaba está cerrado y verificado. La app objetivo de Exp 1 («Tienda Pedal», `scripts/medicion/objetivo/`) existe: 30 flujos, 30 defectos sembrados y el documento de requisitos RF-01..RF-30, con 68 pruebas que comprueban que cada invariante se cumple contra la buena y se rompe contra su mutante.
 - **Hipótesis:** los umbrales propuestos; a validar/ajustar con el equipo.
-- **Bloqueos:** Exp 1 (L2–L4) y Exp 3 (protocolo completo) necesitan una **app objetivo cuyo código podamos modificar** (para sembrar los defectos), sus 30 flujos, y correr el pipeline de generación con una API key de IA. Ya no falta el runner: falta el dato.
+- **Bloqueos:** Exp 1 (L2–L4) y Exp 3 (protocolo completo) necesitan **correr el pipeline de generación con una API key de IA** sobre la app objetivo, sabiendo que la primera corrida va sin exploración previa y por tanto da un piso, no el número del producto (ver Experimento 1). Ya no faltan ni el runner ni la app: falta el dato.
 - **Sin verificar:** todo número sobre el producto real — los seeds no concluyen nada. Falta etiquetar datasets reales (≥30 casos cada uno).
