@@ -1,5 +1,12 @@
 export const FRAME_REPAIR_FILENAME = 'autoqa-frame-repair.json';
 
+// Qué paso estaba en curso cuando el test falló. NO es un diagnóstico: es el
+// dato que el runner no puede deducir del reporte de Playwright, porque el
+// mensaje de error trae el locator pero no el ordinal del paso que lo usó.
+// Lo consume el proponedor de reparación de selector
+// (scenarios/selector-repair-agent.ts), que necesita saber qué paso reescribir.
+export const FAILED_STEP_FILENAME = 'autoqa-failed-step.json';
+
 // Código de observación incluido solo en el spec que ejecuta Explorer.
 export const FRAME_DIAGNOSTICS_SOURCE = String.raw`
 let locatorStep: { step: number; kind: string; target: string } | undefined;
@@ -57,8 +64,19 @@ async function detectFrame(page: Page, failed: NonNullable<typeof locatorStep>) 
 }
 
 test.afterEach(async ({ page }, info) => {
-  if (!locatorStep || info.status === info.expectedStatus || page.isClosed()) return;
+  if (!locatorStep || info.status === info.expectedStatus) return;
   const failed = locatorStep;
+  // El paso en curso se registra SIEMPRE, antes de cualquier observación y
+  // aunque la página esté cerrada: solo necesita el ordinal y el objetivo,
+  // que ya están en memoria. La detección de marco sí requiere la página
+  // viva, y va después.
+  try {
+    await writeFile('${FAILED_STEP_FILENAME}', JSON.stringify(failed), 'utf8');
+  } catch {
+    // Sin este archivo el runner no propone reparación de selector; el
+    // resultado del test no cambia.
+  }
+  if (page.isClosed()) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const repair = await Promise.race([

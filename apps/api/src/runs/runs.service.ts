@@ -13,6 +13,7 @@ import { RUN_STOP_REQUESTED, RUN_CANCELED_BY_USER } from './run-cancellation';
 import { REPORT_SCENARIO_SCOPE } from './run-report-policy';
 import { currentAutomation, readPreparedAutomation } from '../scenarios/automation-agent';
 import { proposeFrameRepair, readFrameRepair } from '../scenarios/frame-repair-agent';
+import { applySelectorRepair, readSelectorRepair } from '../scenarios/selector-repair-agent';
 import { isStrategyAutomatable, type RepairStrategyKind } from './repair-registry';
 import { approveVisualBaseline } from './visual-baseline-store';
 import { isManualScenario, MANUAL_SCENARIO_MESSAGE } from '../scenarios/scenario-tags';
@@ -124,6 +125,51 @@ export class RunsService {
     });
     if (!saved.count) throw new ConflictException('El escenario cambió mientras se aplicaba la solución.');
     return { scenarioId: scenario.id, automationId: automation.id };
+  }
+
+  // Aplica el locator que propuso el proponedor de reparación de selector al
+  // escenario. Gemela de applyFrameRepair y con las mismas tres guardas, por
+  // el mismo motivo: reescribe el código que se ejecuta contra el entorno del
+  // cliente, así que no basta con que la propuesta existiera cuando se guardó.
+  //   1. La propuesta se revalida entera al leerla (readSelectorRepair).
+  //   2. La automatización ejecutada tiene que seguir siendo la actual.
+  //   3. El paso tiene que seguir teniendo la acción que falló, y el resultado
+  //      pasa el linter completo (applySelectorRepair).
+  async applySelectorRepair(projectId: string, runId: string, resultId: string, workspace: Workspace) {
+    await this.ensureProject(projectId, workspace);
+    const result = await this.prisma.testResult.findFirst({
+      where: { id: resultId, runId, run: { projectId, status: 'FAILED' }, scenario: { projectId, archivedAt: null } },
+      select: {
+        status: true, diagnosis: true,
+        run: { select: { automation: true, scenarioId: true } },
+        scenario: { select: { id: true, title: true, tags: true, steps: true, expectedResult: true, automation: true } },
+      },
+    });
+    if (!result || result.run.scenarioId !== result.scenario.id) throw new NotFoundException('Resultado no encontrado.');
+    const { scenario, run } = result;
+    const hint = readSelectorRepair(repairPayload(result.diagnosis).selector);
+    if (result.status !== 'FAILED' || !hint || isManualScenario(scenario)) {
+      throw new BadRequestException('La ejecución no tiene un locator alternativo propuesto.');
+    }
+    const executed = readPreparedAutomation(run.automation);
+    const current = currentAutomation(scenario);
+    if (!executed || !current || current.id !== executed.id || current.signature !== executed.signature) {
+      throw new ConflictException('La automatización cambió desde esta ejecución. Ejecuta el código actual para obtener un diagnóstico nuevo.');
+    }
+    const steps = applySelectorRepair(scenario.id, current, hint);
+    if (!steps) throw new BadRequestException('El locator propuesto no pasó las validaciones de la automatización.');
+
+    const automation = { ...current, id: randomUUID(), steps };
+    const saved = await this.prisma.testScenario.updateMany({
+      where: {
+        id: scenario.id, projectId, archivedAt: null, title: scenario.title, expectedResult: scenario.expectedResult,
+        tags: { equals: scenario.tags }, steps: { equals: scenario.steps ?? Prisma.JsonNull },
+        automation: { equals: scenario.automation ?? Prisma.DbNull },
+      },
+      data: { automation: automation as unknown as Prisma.InputJsonValue },
+    });
+    if (!saved.count) throw new ConflictException('El escenario cambió mientras se aplicaba el locator propuesto.');
+    return { scenarioId: scenario.id, automationId: automation.id, ordinal: hint.ordinal, action: hint.action };
   }
 
   async list(projectId: string, workspace: Workspace, runIds?: string[], forReport = false) {
@@ -824,6 +870,13 @@ ${manifest.trace ? '<p><a href="trace.zip" download>Descargar trace.zip (visor P
 // fallback evidenceKey (trace legacy) para runs anteriores al JSON.
 function evidenceObject(raw: unknown): Record<string, unknown> {
   return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+}
+
+// El sub-objeto `repair` de TestResult.diagnosis, donde el runner guarda la
+// estrategia recomendada, los intentos y —cuando la hay— la propuesta de
+// locator alternativo. Columna Json: nada de lo que venga se da por bueno.
+function repairPayload(raw: unknown): Record<string, unknown> {
+  return evidenceObject(evidenceObject(raw).repair);
 }
 
 export function normaliseEvidence(raw: unknown, legacyTraceKey: string | null): EvidenceManifest {
