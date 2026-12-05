@@ -704,23 +704,15 @@ test('los siete tipos se guardan juntos, el lote parcial sobrevive y un fallo de
     };
   }
 
-  // Fase 1 · lote parcial. El agente manual no devuelve nada para HU-3, así
-  // que la cobertura queda incompleta. Hasta el PR del lote parcial esto
-  // descartaba las otras doce pruebas que SÍ habían salido y dejaba el
-  // proyecto como estaba; ahora se guardan y el hueco se informa aparte.
-  const parcial = await runBatch();
-  assert.equal(parcial.data.status, 'COMPLETED');
-  assert.equal(parcial.data.errorCode, 'generation-incomplete',
-    'el job terminó: incompleto no es lo mismo que fallido');
-  const guardadoEnParcial = parcial.data.result.generation.totalCreated;
-  assert.ok(guardadoEnParcial > 0, 'lo que sí se generó tenía que llegar a la base');
-  assert.deepEqual(parcial.data.result.generation.coverage.missing.map(item => item.externalKey), ['HU-3'],
-    'el hueco se nombra, y es solo el que el agente manual no supo cubrir');
-  assert.equal(parcial.data.result.generation.outcomes.find(outcome => outcome.type === 'manual').issue, 'no-cases');
-  const trasParcial = await savedCases();
-  assert.ok(trasParcial.scenarios.length > 1, 'el lote parcial dejó casos además del escenario preexistente');
-  assert.ok(trasParcial.scenarios.includes(extraScenario.id), 'y no se llevó por delante el que ya existía');
-
+  // Fase 1 · fallo de guardado. Esto NO cambia con el lote parcial: un hueco
+  // de cobertura es una cosa y una transacción que revienta es otra, y la
+  // segunda sigue sin dejar nada a medias.
+  //
+  // Va primero por una razón concreta: necesita que la generación llegue
+  // entera hasta el guardado, pruebas de carga incluidas, porque es esa
+  // escritura la que el test sabotea. Después de un lote parcial las pruebas
+  // de carga ya estarían hechas, el reintento no volvería a escribirlas y el
+  // sabotaje nunca se dispararía.
   failManual = false;
   let reachedLoadWrite = false;
   const databaseWithWriteError = new Proxy(prisma, {
@@ -737,18 +729,36 @@ test('los siete tipos se guardan juntos, el lote parcial sobrevive y un fallo de
       })), options);
     },
   });
-  // Fase 2 · fallo de guardado. Esto NO cambia con el lote parcial: un hueco
-  // de cobertura es una cosa y una transacción que revienta es otra. La
-  // segunda sigue sin dejar nada a medias, así que el proyecto tiene que
-  // quedar exactamente como lo dejó la fase 1, ni un registro más.
   const failedSave = await runBatch(databaseWithWriteError);
   assert.equal(reachedLoadWrite, true);
   assert.equal(failedSave.data.errorCode, 'generation-save-failed');
-  assert.deepEqual(await savedCases(), trasParcial,
-    'la transacción tenía que deshacerse entera, sin tocar lo que ya estaba guardado');
+  assert.deepEqual(await savedCases(),
+    { scenarios: [extraScenario.id], monitors: 0, performance: 0, load: 0, ux: 0 },
+    'la transacción tenía que deshacerse entera: ni un caso a medias');
+  assert.equal(await prisma.scenarioModuleSequence.count({ where: { projectId: fresh.id } }), 0);
+  assert.deepEqual((await read(base + '/types/pending')).data.types.map(type => type.code), types);
+
+  // Fase 2 · lote parcial. El agente manual deja de devolver nada para HU-3,
+  // así que la cobertura queda incompleta. Hasta este PR eso descartaba
+  // también las pruebas que SÍ habían salido y dejaba el proyecto como
+  // estaba; ahora se guardan y el hueco se informa aparte.
+  failManual = true;
+  const parcial = await runBatch();
+  assert.equal(parcial.data.status, 'COMPLETED');
+  assert.equal(parcial.data.errorCode, 'generation-incomplete',
+    'el job terminó: incompleto no es lo mismo que fallido');
+  const guardadoEnParcial = parcial.data.result.generation.totalCreated;
+  assert.ok(guardadoEnParcial > 0, 'lo que sí se generó tenía que llegar a la base');
+  assert.deepEqual(parcial.data.result.generation.coverage.missing.map(item => item.externalKey), ['HU-3'],
+    'el hueco se nombra, y es solo el que el agente manual no supo cubrir');
+  assert.equal(parcial.data.result.generation.outcomes.find(outcome => outcome.type === 'manual').issue, 'no-cases');
+  const trasParcial = await savedCases();
+  assert.ok(trasParcial.scenarios.length > 1, 'el lote parcial dejó casos además del escenario preexistente');
+  assert.ok(trasParcial.scenarios.includes(extraScenario.id), 'y no se llevó por delante el que ya existía');
 
   // Fase 3 · el reintento. Persigue solo el hueco: lo ya cubierto no se
   // vuelve a pedir, así que los tipos completos no suman nada nuevo.
+  failManual = false;
   retries.length = 0;
   const finished = await runBatch();
   assert.equal(finished.data.status, 'COMPLETED');
