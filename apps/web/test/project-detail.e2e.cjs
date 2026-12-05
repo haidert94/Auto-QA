@@ -138,8 +138,11 @@ const reportSelectorRepair = {
   previousAction: 'click: [data-testid="pagar"]',
   action: 'click: [data-testid="pagar-ahora"]',
   evidence: 'selector-affinity',
-  exploration: { id: 'exp-77', finishedAt: '2026-11-30T10:00:00.000Z' },
-  rationale: 'Locator tomado del inventario de la exploración exp-77.',
+  // Comprobada contra la página en el momento del fallo: el caso que la
+  // interfaz tiene que distinguir del inventario de exploración, porque aquí
+  // no hay nada que avisar sobre la antigüedad de un mapa.
+  source: { kind: 'live-page', capturedAt: '2026-12-05T20:30:00.000Z' },
+  rationale: 'Locator tomado de la página en el momento del fallo. Resolvía exactamente un elemento.',
 };
 const reportDiagnosis = {
   engine: 'autoqa-diagnosis@1', category: 'test', confidence: 0.8,
@@ -2415,8 +2418,11 @@ async function verifyReportEvidence(page) {
     await expect(detail).toContainText('El selector del paso 2 no encontró el elemento');
     await expect(detail).toContainText('click: [data-testid="pagar"]');
     await expect(detail).toContainText('click: [data-testid="pagar-ahora"]');
-    await expect(detail).toContainText('Exploración exp-77');
-    await expect(detail).toContainText('comprueba que esa exploración es lo bastante reciente');
+    await expect(detail).toContainText('Comprobado en la página en el momento del fallo');
+    await expect(detail).toContainText('resolvía exactamente un elemento');
+    // Lo comprobado en vivo NO lleva el aviso de antigüedad: ese aviso es del
+    // inventario de exploración, y mezclarlos haría que dejara de significar algo.
+    await expect(detail).not.toContainText('lo bastante reciente');
     assert.equal(reportSelectorRepairRequests, 0, 'la propuesta no se aplica sola');
     const applySelector = detail.getByRole('button', { name: 'Aplicar locator propuesto', exact: true });
     await applySelector.click();

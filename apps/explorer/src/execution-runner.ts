@@ -19,9 +19,9 @@ import { validationScopeSignature } from '../../api/src/runs/validation-scope';
 import { RUN_CANCELED_BY_USER, RUN_STOP_REQUESTED } from '../../api/src/runs/run-cancellation';
 import { readPreparedAutomation, type PreparedAutomation } from '../../api/src/scenarios/automation-agent';
 import { readFrameRepair } from '../../api/src/scenarios/frame-repair-agent';
-import { FAILED_STEP_FILENAME, FRAME_REPAIR_FILENAME } from '../../api/src/scenarios/frame-diagnostics-source';
-import { proposeSelectorRepair, readFailedStep, serializeSelectorRepair, type SelectorRepair } from '../../api/src/scenarios/selector-repair-agent';
-import { buildElementInventoryContext, latestExploration } from '../../api/src/automation/element-inventory';
+import { FAILED_STEP_FILENAME, FRAME_REPAIR_FILENAME, LIVE_ELEMENTS_FILENAME } from '../../api/src/scenarios/frame-diagnostics-source';
+import { proposeSelectorRepair, readFailedStep, serializeSelectorRepair, type InventorySource, type SelectorRepair } from '../../api/src/scenarios/selector-repair-agent';
+import { buildElementInventoryContext, buildLiveInventoryContext, latestExploration, readLiveElements } from '../../api/src/automation/element-inventory';
 import type { EvidenceManifest } from '../../api/src/runs/evidence-types';
 import { diagnoseFailure, serializeDiagnosis, readDiagnosis, type FailureCategory } from '../../api/src/runs/failure-diagnosis';
 import { applyFlakiness, DEFAULT_FLAKINESS_CONFIG, type FlakinessResultSample, type FlakinessState } from '../../api/src/runs/flakiness-tracker';
@@ -701,18 +701,34 @@ async function proposeSelectorRepairFor(
     const raw = await readFile(join(workdir, FAILED_STEP_FILENAME), 'utf8').catch(() => null);
     const failedOrdinal = raw ? readFailedStep(JSON.parse(raw)) : null;
     if (!failedOrdinal) return null;
-    const exploration = await latestExploration(prisma, claim.projectId, claim.environmentId);
-    if (!exploration) return null;
+
+    // Primero la página del fallo; el inventario de exploración es el plan B.
+    // Un locator comprobado contra la página viva no necesita que nadie
+    // juzgue si el mapa estaba al día, y además cubre los elementos que
+    // ninguna exploración vio porque solo aparecen dentro del flujo.
+    const live = await readFile(join(workdir, LIVE_ELEMENTS_FILENAME), 'utf8')
+      .then(text => readLiveElements(JSON.parse(text)))
+      .catch(() => [] as ReturnType<typeof readLiveElements>);
+    let inventory = live.length ? buildLiveInventoryContext(live) : '';
+    let inventorySource: InventorySource = { kind: 'live-page', capturedAt: new Date() };
+    if (!inventory) {
+      const exploration = await latestExploration(prisma, claim.projectId, claim.environmentId);
+      if (!exploration) return null;
+      inventory = buildElementInventoryContext(exploration.pages);
+      inventorySource = { kind: 'exploration', id: exploration.id, finishedAt: exploration.finishedAt };
+    }
+
     const repair = proposeSelectorRepair({
       scenarioId: scenario.id,
       automation,
       source: readAutomationSteps(scenario.steps),
       failedOrdinal,
-      inventory: buildElementInventoryContext(exploration.pages),
-      exploration: { id: exploration.id, finishedAt: exploration.finishedAt },
+      inventory,
+      inventorySource,
     });
     if (repair) {
-      log('INFO', 'reparación de selector propuesta para el paso ' + repair.ordinal + ' (' + repair.evidence + ')');
+      log('INFO', 'reparación de selector propuesta para el paso ' + repair.ordinal
+        + ' (' + repair.evidence + ', ' + repair.source.kind + ')');
     }
     return repair;
   } catch (error) {

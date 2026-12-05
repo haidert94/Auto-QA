@@ -29,7 +29,12 @@ type DiagnosisPayload = {
       previousAction?: string;
       action?: string;
       evidence?: 'selector-affinity' | 'scenario-prose';
-      exploration?: { id?: string; finishedAt?: string | null };
+      // De dónde salió el locator. `live-page` es la página en el momento del
+      // fallo, donde además se comprobó que resolvía exactamente un elemento;
+      // `exploration` es el mapa de la última exploración, sin cota de
+      // antigüedad. Las propuestas de la primera versión solo traían
+      // `exploration`, y la API las normaliza a `source`.
+      source?: { kind?: 'live-page' | 'exploration'; id?: string; finishedAt?: string | null; capturedAt?: string | null };
       rationale?: string;
     } | null;
   } | null;
@@ -281,17 +286,26 @@ export function RunEvidenceModal({ projectId, runId, resultId, scenarioId, envir
           </div>}
           {selectorRepair && explainFailure && <div className="run-evidence-explanation">
             <h4>Locator alternativo propuesto</h4>
-            <p>El selector del paso {selectorRepair.ordinal} no encontró el elemento. El inventario de la última
-              exploración ofrece uno distinto para ese paso, emparejado porque {EVIDENCE_LABEL[selectorRepair.evidence ?? ''] ?? 'coincide con el inventario'}.
+            <p>El selector del paso {selectorRepair.ordinal} no encontró el elemento.
+              {selectorRepair.source?.kind === 'live-page'
+                ? ' La página tenía otro elemento para ese paso'
+                : ' El inventario de la última exploración ofrece uno distinto para ese paso'},
+              emparejado porque {EVIDENCE_LABEL[selectorRepair.evidence ?? ''] ?? 'coincide con el inventario'}.
               Solo cambia dónde se busca el elemento: la acción, los datos y las comprobaciones del escenario se conservan.</p>
             <pre>{selectorRepair.previousAction}{'\n→ '}{selectorRepair.action}</pre>
-            {selectorRepair.exploration?.id && <p className="muted">
-              <small>Exploración {selectorRepair.exploration.id}
-                {selectorRepair.exploration.finishedAt
-                  ? ', terminada el ' + new Date(selectorRepair.exploration.finishedAt).toLocaleString('es-ES')
-                  : ', sin fecha de fin registrada'}.
-                El inventario no acota su antigüedad: comprueba que esa exploración es lo bastante reciente antes de aplicar.</small>
-            </p>}
+            {selectorRepair.source?.kind === 'live-page'
+              ? <p className="muted"><small>Comprobado en la página en el momento del fallo
+                  {selectorRepair.source.capturedAt
+                    ? ' (' + new Date(selectorRepair.source.capturedAt).toLocaleString('es-ES') + ')' : ''}:
+                  ese locator resolvía exactamente un elemento. Que el locator exista está comprobado;
+                  que el paso deba actuar sobre ese elemento lo decides tú.</small></p>
+              : selectorRepair.source?.id && <p className="muted">
+                <small>Exploración {selectorRepair.source.id}
+                  {selectorRepair.source.finishedAt
+                    ? ', terminada el ' + new Date(selectorRepair.source.finishedAt).toLocaleString('es-ES')
+                    : ', sin fecha de fin registrada'}.
+                  El inventario no acota su antigüedad: comprueba que esa exploración es lo bastante reciente antes de aplicar.</small>
+              </p>}
             <div className="actions">
               <button type="button" onClick={() => void applySelectorRepair()} disabled={applyingSelector || selectorApplied}>
                 {applyingSelector ? 'Aplicando…' : 'Aplicar locator propuesto'}

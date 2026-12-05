@@ -92,16 +92,36 @@ const EVIDENCE_LABEL: Record<SelectorRepairEvidence, string> = {
 };
 
 // De dónde sale el inventario. Obligatorio a propósito: sin esto una
-// reparación correcta y una basada en un mapa obsoleto se ven idénticas.
-// latestExplorationInventory no acota la antigüedad —filtra por proyecto,
-// entorno y COMPLETED, y ordena por finishedAt desc, así que una exploración
-// de hace meses entra igual—, y poner un límite de frescura es decisión de
-// producto. Que la propuesta diga de qué mapa viene, no: va en el motivo para
-// que quien la lea pueda juzgarla.
+// propuesta comprobada y una basada en un mapa obsoleto se ven idénticas.
+//
+//   live-page    El spec volcó los elementos de la página en el momento del
+//                fallo y contó cuántos resuelve cada pista; solo entran los
+//                que resolvían exactamente uno. Es lo que hace una persona
+//                al abrir el inspector cuando una prueba falla.
+//   exploration  El inventario de la última exploración COMPLETED del
+//                entorno. No acota la antigüedad: filtra por proyecto,
+//                entorno y estado, y ordena por finishedAt desc, así que una
+//                exploración de hace meses entra igual. Poner un límite de
+//                frescura es decisión de producto; decir de qué mapa viene la
+//                propuesta, no.
 export type ExplorationSource = {
+  kind: 'exploration';
   id: string;
   finishedAt: Date | string | null;
 };
+
+export type LivePageSource = {
+  kind: 'live-page';
+  capturedAt?: Date | string | null;
+};
+
+export type InventorySource = ExplorationSource | LivePageSource;
+
+// La procedencia ya normalizada, tal como se persiste y como la lee la
+// interfaz: las fechas en ISO o null.
+export type StoredSource =
+  | { kind: 'exploration'; id: string; finishedAt: string | null }
+  | { kind: 'live-page'; capturedAt: string | null };
 
 export type SelectorRepairEvidence = 'selector-affinity' | 'scenario-prose';
 
@@ -115,10 +135,13 @@ export type SelectorRepairInput = {
   source: GeneratorStep[];
   // Ordinal del paso de la AUTOMATIZACIÓN que falló.
   failedOrdinal: number;
-  // Inventario condensado de la exploración más reciente del entorno
-  // (buildElementInventoryContext). Sin inventario no se propone nada.
+  // Inventario condensado, por cualquiera de los dos caminos
+  // (buildLiveInventoryContext o buildElementInventoryContext). Sin
+  // inventario no se propone nada.
   inventory: string | undefined;
-  exploration: ExplorationSource;
+  // De dónde salió ese inventario. Se llama así, y no `source`, porque
+  // `source` ya son los pasos en prosa del escenario.
+  inventorySource: InventorySource;
 };
 
 // Lo que se persiste de la propuesta, en TestResult.diagnosis.repair.selector.
@@ -133,8 +156,8 @@ export type SelectorRepairHint = {
   // Cuál de las dos fuentes resolvió el emparejamiento. Va en la propuesta
   // para que quien la revise sepa con qué evidencia se eligió.
   evidence: SelectorRepairEvidence;
-  // Trazabilidad del mapa, normalizada: la fecha en ISO o null.
-  exploration: { id: string; finishedAt: string | null };
+  // Trazabilidad: de qué inventario salió el locator.
+  source: StoredSource;
   rationale: string;
 };
 
@@ -153,24 +176,43 @@ const MAX_RATIONALE_LENGTH = 1000;
 // contra el entorno del cliente.
 export function readSelectorRepair(raw: unknown): SelectorRepairHint | null {
   if (!raw || typeof raw !== 'object') return null;
-  const { ordinal, previousAction, action, evidence, exploration, rationale } = raw as Partial<SelectorRepairHint>;
+  const { ordinal, previousAction, action, evidence, rationale } = raw as Partial<SelectorRepairHint>;
   if (typeof ordinal !== 'number' || !Number.isInteger(ordinal) || ordinal < 1 || ordinal > MAX_ORDINAL) return null;
   if (!repairableAction(previousAction) || !repairableAction(action)) return null;
   if (previousAction === action) return null;
   if (typeof evidence !== 'string' || !EVIDENCE_KINDS.has(evidence)) return null;
-  if (!exploration || typeof exploration !== 'object') return null;
-  const id = typeof exploration.id === 'string' ? exploration.id.trim() : '';
-  if (!id || id.length > 100) return null;
-  const finishedAt = typeof exploration.finishedAt === 'string' && exploration.finishedAt.trim()
-    ? exploration.finishedAt.trim().slice(0, 40) : null;
+  const stored = readStoredSource(raw);
+  if (!stored) return null;
   return {
     ordinal,
     previousAction: previousAction as string,
     action: action as string,
     evidence: evidence as SelectorRepairEvidence,
-    exploration: { id, finishedAt },
+    source: stored,
     rationale: typeof rationale === 'string' ? rationale.slice(0, MAX_RATIONALE_LENGTH) : '',
   };
+}
+
+// La procedencia, con retrocompatibilidad. Las propuestas que escribió la
+// primera versión no llevaban `source`, solo `exploration`: se leen como lo
+// que eran, una propuesta sacada del inventario de exploración.
+function readStoredSource(raw: object): StoredSource | null {
+  const { source, exploration } = raw as { source?: unknown; exploration?: unknown };
+  const candidate = (source && typeof source === 'object' ? source : null) as Record<string, unknown> | null;
+  const kind = candidate && typeof candidate.kind === 'string' ? candidate.kind : exploration ? 'exploration' : null;
+  if (kind === 'live-page') {
+    return { kind: 'live-page', capturedAt: isoString(candidate?.capturedAt) };
+  }
+  if (kind !== 'exploration') return null;
+  const legacy = (exploration && typeof exploration === 'object' ? exploration : {}) as Record<string, unknown>;
+  const from = candidate && typeof candidate.id === 'string' ? candidate : legacy;
+  const id = typeof from.id === 'string' ? from.id.trim() : '';
+  if (!id || id.length > 100) return null;
+  return { kind: 'exploration', id, finishedAt: isoString(from.finishedAt) };
+}
+
+function isoString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim().slice(0, 40) : null;
 }
 
 // `verbo: objetivo` con un verbo reparable y un objetivo utilizable.
@@ -190,7 +232,7 @@ export function serializeSelectorRepair(repair: SelectorRepair): Record<string, 
     previousAction: repair.previousAction,
     action: repair.action,
     evidence: repair.evidence,
-    exploration: repair.exploration,
+    source: repair.source,
     rationale: repair.rationale,
   };
 }
@@ -206,10 +248,10 @@ export function readFailedStep(raw: unknown): number | null {
 }
 
 export function proposeSelectorRepair(input: SelectorRepairInput): SelectorRepair | null {
-  // Sin identificador de exploración la propuesta no sería auditable, y una
-  // propuesta que no se puede juzgar no se emite.
-  const explorationId = input.exploration?.id?.trim();
-  if (!explorationId) return null;
+  // Sin procedencia la propuesta no sería auditable, y una propuesta que no se
+  // puede juzgar no se emite.
+  const source = normalizeSource(input.inventorySource);
+  if (!source) return null;
 
   const index = input.automation.steps.findIndex(step => step.ordinal === input.failedOrdinal);
   const failed = input.automation.steps[index];
@@ -224,13 +266,18 @@ export function proposeSelectorRepair(input: SelectorRepairInput): SelectorRepai
 
   const listed = inventoryCandidates(input.inventory);
   if (!listed.length) return null;
-  // El inventario más reciente todavía lista ese mismo locator. De aquí NO se
-  // puede concluir que el elemento siga en la página: el inventario sale de la
-  // última exploración COMPLETED, que puede ser vieja, y un selector listado
-  // puede haber desaparecido de la aplicación desde entonces. Lo que sí
-  // demuestra es que este mapa no tiene nada mejor que ofrecer para este paso,
-  // y eso basta para no proponer: cualquier alternativa sería elegir entre dos
-  // entradas que el propio inventario no sabe distinguir.
+  // El inventario todavía lista ese mismo locator, así que no se propone
+  // nada. Lo que eso significa depende de la procedencia, y por eso la
+  // procedencia no es decorativa:
+  //   live-page    el locator resolvía exactamente un elemento en la página
+  //                cuando el test falló. Entonces el selector NO estaba
+  //                equivocado y el fallo era otra cosa —render lento,
+  //                elemento tapado, estado previo—, que es justo lo que un
+  //                reintento con más margen puede resolver y una reparación
+  //                de locator no.
+  //   exploration  solo dice que ese mapa no tiene nada mejor que ofrecer
+  //                para este paso. No prueba que el elemento siga en la
+  //                página, porque el mapa puede ser viejo.
   if (listed.some(candidate => candidate.verb === verb && candidate.target === failedTarget)) return null;
 
   const candidates = listed.filter(candidate => group.has(candidate.verb));
@@ -243,19 +290,42 @@ export function proposeSelectorRepair(input: SelectorRepairInput): SelectorRepai
   const steps = rewriteLocator(input.scenarioId, input.automation, index, action);
   if (!steps) return null;
 
-  const exploration = { id: explorationId, finishedAt: isoDate(input.exploration.finishedAt) };
   return {
     ordinal: failed.ordinal,
     previousAction: failed.action,
     action,
     evidence: picked.evidence,
-    exploration,
-    rationale: 'Locator tomado del inventario de la exploración ' + exploration.id
-      + (exploration.finishedAt ? ', terminada el ' + exploration.finishedAt : ', sin fecha de fin registrada')
-      + ', emparejado ' + EVIDENCE_LABEL[picked.evidence]
-      + '. El inventario no acota su antigüedad: comprobar que la exploración es suficientemente reciente antes de aplicar la propuesta.',
+    source,
+    rationale: rationaleFor(source, picked.evidence),
     steps,
   };
+}
+
+// La procedencia del inventario, normalizada; null si no es auditable.
+function normalizeSource(source: InventorySource | undefined): StoredSource | null {
+  if (source?.kind === 'live-page') {
+    return { kind: 'live-page', capturedAt: isoDate(source.capturedAt ?? null) };
+  }
+  if (source?.kind !== 'exploration') return null;
+  const id = source.id?.trim();
+  if (!id) return null;
+  return { kind: 'exploration', id, finishedAt: isoDate(source.finishedAt) };
+}
+
+// El motivo que se guarda y se muestra. Dice qué se comprobó y qué no, y los
+// dos caminos no afirman lo mismo: uno vio la página, el otro leyó un mapa.
+function rationaleFor(source: StoredSource, evidence: SelectorRepairEvidence): string {
+  const matched = ', emparejado ' + EVIDENCE_LABEL[evidence] + '.';
+  if (source.kind === 'live-page') {
+    return 'Locator tomado de la página en el momento del fallo'
+      + (source.capturedAt ? ' (' + source.capturedAt + ')' : '')
+      + matched
+      + ' Resolvía exactamente un elemento en esa página, así que el locator existe; lo que no prueba es que el paso deba actuar sobre ese elemento: eso lo decide quien revisa.';
+  }
+  return 'Locator tomado del inventario de la exploración ' + source.id
+    + (source.finishedAt ? ', terminada el ' + source.finishedAt : ', sin fecha de fin registrada')
+    + matched
+    + ' El inventario no acota su antigüedad: comprobar que la exploración es suficientemente reciente antes de aplicar la propuesta.';
 }
 
 // Aplica una propuesta ya leída y validada sobre la automatización ACTUAL del
