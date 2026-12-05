@@ -724,10 +724,26 @@ type DbClient = PrismaClient | Prisma.TransactionClient;
 // la aprobación manual lo renueve.
 // Umbral de ratio de píxeles distintos sobre el que un cambio se considera
 // 'changed'. Por debajo (antialiasing, subpíxel) se trata como 'unchanged'.
-const VISUAL_MAX_DIFF_RATIO = (() => {
+export const VISUAL_MAX_DIFF_RATIO = (() => {
   const v = Number(process.env.AUTOQA_VISUAL_MAX_DIFF_RATIO);
   return Number.isFinite(v) && v >= 0 && v <= 1 ? v : 0.01;
 })();
+
+/**
+ * ¿Este ratio de píxeles distintos cuenta como un cambio visual de verdad?
+ *
+ * Está aquí fuera, y exportado, porque es la única regla del proyecto que
+ * depende de cuántos píxeles dice pixelmatch que difieren. Si la prueba se
+ * guardara el 0.01 por su cuenta, comprobaría su propia copia y no esta
+ * decisión: el día que alguien mueva el umbral, la prueba seguiría verde.
+ *
+ * `null` es «no hubo comparación por píxeles» (sin baseline o sin las
+ * dependencias en el worker). Ahí no se puede descartar nada como ruido, así
+ * que cualquier diferencia de hash se trata como cambio.
+ */
+export function visualChangeExceedsTolerance(diffRatio: number | null): boolean {
+  return diffRatio === null || diffRatio > VISUAL_MAX_DIFF_RATIO;
+}
 
 async function previewVisual(
   client: DbClient, scenarioId: string, environmentId: string | null, hash: string, imageKey: string | null,
@@ -749,7 +765,7 @@ async function previewVisual(
   // El hash difiere. Con comparación por píxeles disponible, un cambio por
   // debajo del umbral (ruido de render) se considera 'unchanged'; sin ella,
   // cualquier diferencia de hash es 'changed'.
-  const changed = diffRatio === null || diffRatio > VISUAL_MAX_DIFF_RATIO;
+  const changed = visualChangeExceedsTolerance(diffRatio);
   return {
     audit: {
       status: changed ? 'changed' : 'unchanged',
