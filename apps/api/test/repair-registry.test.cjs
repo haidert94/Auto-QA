@@ -5,7 +5,7 @@ const { test } = require('node:test');
 
 const {
   recommendRepair, serializeRepair, repairForCategory, REPAIR_ENGINE,
-  isStrategyAutomatable, AUTO_REPAIR_ENV_FLAG,
+  isStrategyAutomatable, AUTO_REPAIR_ENV_FLAG, diagnosisSuggestsSelectorRepair,
 } = require('../dist/runs/repair-registry');
 const { FAILURE_DIAGNOSIS_ENGINE } = require('../dist/runs/failure-diagnosis');
 
@@ -30,7 +30,7 @@ test('unknown siempre devuelve manual-review', () => {
   assert.equal(strategy.strategy, 'manual-review');
 });
 
-test('test + selector-not-found propone retry con timeout mayor', () => {
+test('test + selector-not-found sin inventario sigue en retry con timeout mayor', () => {
   const strategy = recommendRepair(diag('test', 0.8, ['selector-not-found']));
   assert.equal(strategy.strategy, 'retry-with-longer-timeout');
   assert.equal(strategy.executor, 'runner');
@@ -38,7 +38,7 @@ test('test + selector-not-found propone retry con timeout mayor', () => {
   assert.ok(strategy.backoffMs > 0);
 });
 
-test('test + strict-mode también va a retry con timeout', () => {
+test('test + strict-mode sin inventario también va a retry con timeout', () => {
   const strategy = recommendRepair(diag('test', 0.7, ['strict-mode']));
   assert.equal(strategy.strategy, 'retry-with-longer-timeout');
 });
@@ -78,7 +78,7 @@ test('product siempre va a open-bug', () => {
   assert.equal(strategy.maxRetries, 0);
 });
 
-test('automatable es false en v1 para todas las estrategias', () => {
+test('automatable es false en @2 para todas las estrategias', () => {
   const categories = ['test', 'environment', 'infra', 'data', 'product', 'unknown'];
   for (const category of categories) {
     const strategy = recommendRepair(diag(category, 0.9, ['selector-not-found', 'http-5xx', 'worker-crashed', 'duplicate-data']));
@@ -121,4 +121,63 @@ test('repairForCategory devuelve la estrategia nominal', () => {
   assert.equal(repairForCategory('data'), 'regenerate-data');
   assert.equal(repairForCategory('product'), 'open-bug');
   assert.equal(repairForCategory('unknown'), 'manual-review');
+});
+
+// --- @2: reparación de selector -------------------------------------------
+
+test('REPAIR_ENGINE lleva el bump que exige el cambio del mapa', () => {
+  assert.equal(REPAIR_ENGINE, 'autoqa-repair@2');
+});
+
+test('selector-not-found con locator alternativo propone repair-selector', () => {
+  const strategy = recommendRepair(diag('test', 0.8, ['selector-not-found']), { selectorRepairAvailable: true });
+  assert.equal(strategy.strategy, 'repair-selector');
+  assert.equal(strategy.executor, 'human');
+  assert.equal(strategy.automatable, false);
+  assert.match(strategy.rationale, /inventario/i);
+});
+
+test('strict-mode con locator alternativo también propone repair-selector', () => {
+  const strategy = recommendRepair(diag('test', 0.7, ['strict-mode']), { selectorRepairAvailable: true });
+  assert.equal(strategy.strategy, 'repair-selector');
+});
+
+test('sin locator alternativo el motivo dice qué cubre el reintento', () => {
+  const strategy = recommendRepair(diag('test', 0.8, ['selector-not-found']), { selectorRepairAvailable: false });
+  assert.equal(strategy.strategy, 'retry-with-longer-timeout');
+  assert.match(strategy.rationale, /render lento/i);
+});
+
+test('el contexto no altera las decisiones que no son de selector', () => {
+  const context = { selectorRepairAvailable: true };
+  assert.equal(recommendRepair(diag('test', 0.8, ['page-closed']), context).strategy, 'dismiss-dialogs-and-retry');
+  assert.equal(recommendRepair(diag('environment', 0.9, ['http-5xx']), context).strategy, 'retry-with-backoff');
+  assert.equal(recommendRepair(diag('data', 0.8, ['duplicate-data']), context).strategy, 'regenerate-data');
+  assert.equal(recommendRepair(diag('product', 0.9, ['assertion-text']), context).strategy, 'open-bug');
+  // Confianza baja sigue mandando por encima de todo.
+  assert.equal(recommendRepair(diag('test', 0.3, ['selector-not-found']), context).strategy, 'manual-review');
+  // Y un fallo de timing sin señal de selector no se convierte en reparación.
+  assert.equal(recommendRepair(diag('test', 0.8, ['navigation-404']), context).strategy, 'retry-with-longer-timeout');
+});
+
+test('repair-selector no la ejecuta el runner ni con el flag encendido', () => {
+  assert.equal(isStrategyAutomatable('repair-selector', { [AUTO_REPAIR_ENV_FLAG]: '1' }), false);
+  assert.equal(isStrategyAutomatable('repair-selector', {}), false);
+});
+
+test('repair-selector nunca sale automatable', () => {
+  const strategy = recommendRepair(diag('test', 0.9, ['selector-not-found']), { selectorRepairAvailable: true });
+  assert.equal(strategy.automatable, false);
+});
+
+test('diagnosisSuggestsSelectorRepair replica la precedencia de recommendRepair', () => {
+  assert.equal(diagnosisSuggestsSelectorRepair(diag('test', 0.8, ['selector-not-found'])), true);
+  assert.equal(diagnosisSuggestsSelectorRepair(diag('test', 0.7, ['strict-mode'])), true);
+  // El diálogo gana al selector en recommendRepair, así que aquí también: no
+  // tiene sentido pagar la consulta del inventario para un page-closed.
+  assert.equal(diagnosisSuggestsSelectorRepair(diag('test', 0.8, ['page-closed', 'selector-not-found'])), false);
+  assert.equal(diagnosisSuggestsSelectorRepair(diag('test', 0.3, ['selector-not-found'])), false);
+  assert.equal(diagnosisSuggestsSelectorRepair(diag('test', 0.8, [])), false);
+  assert.equal(diagnosisSuggestsSelectorRepair(diag('product', 0.9, ['assertion-text'])), false);
+  assert.equal(diagnosisSuggestsSelectorRepair(diag('environment', 0.9, ['http-5xx'])), false);
 });
