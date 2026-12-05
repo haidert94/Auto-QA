@@ -112,6 +112,10 @@ export function ScenariosPanel({ project, role }: { project: Project; role?: Org
   const [generateNotice, setGenerateNotice] = useState('');
   const [missingCoverage, setMissingCoverage] = useState<MissingGenerationRequirement[]>([]);
   const [notExecutable, setNotExecutable] = useState<NotExecutableRequirement[]>([]);
+  // Los tipos de la última generación, para poder reintentar los requisitos
+  // que quedaron sin prueba sin volver a pasar por la confirmación: el
+  // alcance es el mismo que el usuario ya aprobó.
+  const [lastTypes, setLastTypes] = useState<TestTypeCode[] | null>(null);
   const deletionDisabled = busy || generating || !!listError || !!runner?.suiteRunning || !!runner?.stopping;
 
   const total = items === null ? null : items.length + qualityItems.length;
@@ -205,6 +209,7 @@ export function ScenariosPanel({ project, role }: { project: Project; role?: Org
   async function generate(documentTestTypes: TestTypeCode[]) {
     if (generating || !documentTestTypes.length) return;
     setGenerateNotice(''); setError(''); setMissingCoverage([]);
+    setLastTypes(documentTestTypes);
     setGenerating(true);
     try {
       // Siempre arrancamos un job fresco al clickear "Generar casos de
@@ -244,6 +249,28 @@ export function ScenariosPanel({ project, role }: { project: Project; role?: Org
       setNotExecutable(generation?.coverage?.notExecutable ?? []);
       const incomplete = done.errorCode === 'generation-incomplete' || done.errorCode === 'generation-coverage-changed';
       const details = generationOutcomeDetails(generation, incomplete);
+      // Un lote parcial ya no es un error: lo que se generó está guardado y
+      // lo que falta se reintenta sin rehacer lo demás. Antes esto llegaba
+      // como "no se guardó el lote" y era literal — se perdía todo.
+      //
+      // Se exige COMPLETED, no solo el código: la web y la API se despliegan
+      // por separado, así que durante una ventana de despliegue esta pantalla
+      // puede hablar con una API anterior, que marca el job FAILED y sí
+      // descarta el lote. Ahí el mensaje viejo es el verdadero, y decir
+      // "se guardaron 0 escenarios, reintenta los que faltan" sería mentir.
+      if (done.errorCode === 'generation-incomplete' && done.status === 'COMPLETED') {
+        setError('');
+        setMissingCoverage(missing);
+        const saved = generation?.totalCreated ?? 0;
+        setGenerateNotice([
+          saved === 1 ? 'Se guardó 1 escenario.' : 'Se guardaron ' + saved + ' escenarios.',
+          missing.length === 1 ? 'Queda 1 requisito sin prueba, y puedes reintentar solo ese.'
+            : missing.length ? 'Quedan ' + missing.length + ' requisitos sin prueba, y puedes reintentar solo esos.'
+              : 'Faltaron casos válidos para uno o más tipos de prueba.',
+          details, reference,
+        ].filter(Boolean).join(' '));
+        return;
+      }
       if (missing.length || incomplete || done.errorCode === 'generation-empty'
         || (done.status === 'COMPLETED' && generation?.totalCreated === 0 && !generation.coverage)) {
         setGenerateNotice('');
@@ -428,15 +455,21 @@ export function ScenariosPanel({ project, role }: { project: Project; role?: Org
           <button type="button" className="secondary" disabled={busy} onClick={() => setShowForm(false)}>Cancelar</button></div>
       </form>
     </dialog>}
-    {error && <div className="error scenario-message" role="alert">
-      {error}
-      {missingCoverage.length > 0 && <details>
+    {error && <div className="error scenario-message" role="alert">{error}</div>}
+    {missingCoverage.length > 0 && <div className="scenario-message">
+      <details>
         <summary>Ver historias y requisitos sin prueba ({missingCoverage.length})</summary>
         <ul>{missingCoverage.map(item => <li key={item.id}>
           {item.externalKey && <strong>{item.externalKey} · </strong>}{item.title}
           {' · '}{generationIssues[item.issue]}
         </li>)}</ul>
-      </details>}
+      </details>
+      {canGenerate && lastTypes && <button type="button" disabled={generating}
+        onClick={() => void generate(lastTypes)}>
+        {generating ? 'Generando…'
+          : missingCoverage.length === 1 ? 'Generar el que falta'
+            : 'Generar los ' + missingCoverage.length + ' que faltan'}
+      </button>}
     </div>}
     {notExecutable.length > 0 && <details className="scenario-message">
       <summary>Ver requisitos fuera del alcance automatizable ({notExecutable.length})</summary>
