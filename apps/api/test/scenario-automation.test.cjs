@@ -32,12 +32,34 @@ const actions = [
   { step: 3, kind: 'expect-text', target: 'Resultados' },
 ];
 
-function fixture(dispatch, row = { ...sample }, environment = { id: 'qa', authorizationConfirmed: true, readOnly: true }) {
+// Inventario tal y como lo guarda la Exploración en ExplorationPage.elements:
+// solo atributos estructurales. El crawler nunca lee .value, así que un dato
+// del escenario no puede llegar al prompt por esta vía.
+const explorationElements = [
+  { tag: 'input', name: 'q' },
+  { tag: 'button', testid: 'buscar', testidAttr: 'data-testid', text: 'Buscar' },
+];
+const inventoryActions = [
+  { step: 1, kind: 'navigate', target: '/' },
+  { step: 2, kind: 'fill', target: '[name="q"]' },
+  { step: 3, kind: 'click', target: '[data-testid="buscar"]' },
+  { step: 3, kind: 'expect-text', target: 'Resultados' },
+];
+
+function fixture(
+  dispatch, row = { ...sample }, environment = { id: 'qa', authorizationConfirmed: true, readOnly: true },
+  explorationPages = null,
+) {
   const prisma = {
     async $transaction(callback) { return callback(prisma); },
     async $queryRaw() { return [{ id: row.id }]; },
     project: { async findFirst() { return { id: 'project' }; } },
     environment: { async findFirst() { return environment; } },
+    exploration: { async findFirst({ where }) {
+      assert.equal(where.status, 'COMPLETED');
+      assert.equal(where.projectId, 'project');
+      return explorationPages ? { pages: explorationPages } : null;
+    } },
     testScenario: {
       async findFirst() { return { ...row }; },
       async findMany() { return [{ ...row }]; },
@@ -535,4 +557,126 @@ test('aplica al escenario solo la ruta comprobada del iframe y protege versiones
   assert.match(generateSharedSteps(current.steps), /frameLocator\('iframe\[id="checkout"\]'\)\.frameLocator\('iframe\[name="summary"\]'\)\.getByText\('Resultados'\)\)\.toBeVisible\(\)/);
   await assert.rejects(apply(), { status: 409 });
   assert.equal(writes, 1);
+});
+
+test('el prompt del generador cita el inventario real de la exploración', async () => {
+  const pages = [{ url: 'https://app.test/buscar', elements: explorationElements }];
+  let prompt = null;
+  const { row, service } = fixture(
+    async (request) => { prompt = request.prompt; return { model: 'model-test', text: JSON.stringify({ actions: inventoryActions }) }; },
+    { ...sample }, undefined, pages,
+  );
+  const prepared = await service.preparePlaywright('project', 'scenario', workspace);
+  // El inventario llega al prompt como líneas DSL citables, con la misma
+  // regla de exclusividad que ya reciben los agentes de escenarios.
+  assert.ok(prompt.includes('Inventario real de elementos de la aplicación'));
+  assert.ok(prompt.includes('# /buscar'));
+  assert.ok(prompt.includes('fill: [name="q"]'));
+  assert.ok(prompt.includes('click: [data-testid="buscar"]'));
+  assert.ok(prompt.includes('usa EXCLUSIVAMENTE una línea de este inventario'));
+  // Y el dato sensible del paso 2 sigue redactado: el inventario es
+  // estructural y no se salta la disciplina de projected().
+  assert.ok(!prompt.includes('fixture-input'));
+  assert.equal(prepared.automationId, row.automation.id);
+  assert.deepEqual(
+    row.automation.steps.map(step => step.action),
+    ['navigate: /', 'fill: [name="q"]', 'click: [data-testid="buscar"]', 'expect-text: Resultados'],
+  );
+});
+
+test('rechaza un selector CSS que el inventario de la exploración no respalda', async () => {
+  const pages = [{ url: 'https://app.test/buscar', elements: explorationElements }];
+  // El agente devuelve un selector que no está en el inventario: es una
+  // inferencia a partir de la prosa del caso, el único campo que antes
+  // ninguna validación podía comprobar.
+  const invented = inventoryActions.map(action => action.kind === 'click' ? { ...action, target: '#pagar' } : action);
+  const { row, service } = fixture(
+    async () => ({ model: 'model-test', text: JSON.stringify({ actions: invented }) }),
+    { ...sample }, undefined, pages,
+  );
+  const result = await service.preparePlaywright('project', 'scenario', workspace);
+  assert.equal(result.automationId, null);
+  assert.match(result.notice, /no pudo completar/);
+  assert.equal(row.automation, null);
+});
+
+test('con inventario sigue aceptando texto y etiqueta para lo que la exploración no cubrió', async () => {
+  const pages = [{ url: 'https://app.test/buscar', elements: explorationElements }];
+  // Decisión deliberada: el elemento que aparece tras una interacción previa
+  // o en una página que la exploración no visitó no rompe la generación. La
+  // salida es click-text/fill-label, que el escenario sí sustenta.
+  const viaText = [
+    { step: 1, kind: 'navigate', target: '/' },
+    { step: 2, kind: 'fill-label', target: 'Buscar' },
+    { step: 3, kind: 'click-text', target: 'Pagar ahora' },
+    { step: 3, kind: 'expect-text', target: 'Resultados' },
+  ];
+  const { row, service } = fixture(
+    async () => ({ model: 'model-test', text: JSON.stringify({ actions: viaText }) }),
+    { ...sample }, undefined, pages,
+  );
+  const prepared = await service.preparePlaywright('project', 'scenario', workspace);
+  assert.equal(prepared.automationId, row.automation.id);
+  assert.ok(prepared.code.includes('Pagar ahora'));
+});
+
+test('sin exploración previa el prompt no trae inventario y nada se endurece', async () => {
+  let prompt = null;
+  // Mismo selector inventado que el caso anterior rechaza: sin inventario no
+  // hay nada contra lo que comprobarlo y un proyecto sin exploración genera
+  // exactamente como antes de esta feature.
+  const invented = inventoryActions.map(action => action.kind === 'click' ? { ...action, target: '#pagar' } : action);
+  const { row, service } = fixture(
+    async (request) => { prompt = request.prompt; return { model: 'model-test', text: JSON.stringify({ actions: invented }) }; },
+  );
+  const prepared = await service.preparePlaywright('project', 'scenario', workspace);
+  assert.ok(!prompt.includes('Inventario real de elementos'));
+  assert.ok(!prompt.includes('Con inventario disponible'));
+  assert.equal(prepared.automationId, row.automation.id);
+  assert.deepEqual(row.automation.steps[2].action, 'click: #pagar');
+});
+
+test('el inventario del generador no filtra datos del escenario y acota lo que crece el prompt', async () => {
+  // Inventario del tamaño máximo que condensa buildElementInventoryContext
+  // (150 líneas) para medir el coste real en el prompt de Opus.
+  const elements = Array.from({ length: 200 }, (_, index) => ({ tag: 'input', name: 'campo-' + index }));
+  const pages = [{ url: 'https://app.test/formulario', elements }];
+  const row = {
+    ...sample,
+    steps: [
+      { ordinal: 1, action: 'Abre /acceso' },
+      { ordinal: 2, action: 'Escribe el correo del usuario', data: 'persona@cliente.test' },
+      { ordinal: 3, action: 'Envía y comprueba que el aviso llega a soporte@cliente.test' },
+    ],
+  };
+  const prompts = [];
+  const run = async (explorationPages) => {
+    const { service } = fixture(
+      async (request) => { prompts.push(request.prompt); return { model: 'model-test', text: '{}' }; },
+      { ...row }, undefined, explorationPages,
+    );
+    await service.preparePlaywright('project', 'scenario', workspace);
+  };
+  await run(null);
+  await run(pages);
+  const [bare, withInventory] = prompts;
+  // Ningún dato del escenario viaja en claro, con inventario o sin él: el
+  // dato del paso no se envía (solo hasInput) y el correo de la prosa sale
+  // redactado.
+  for (const text of prompts) {
+    assert.ok(!text.includes('persona@cliente.test'));
+    assert.ok(!text.includes('soporte@cliente.test'));
+    assert.ok(text.includes('[correo]'));
+  }
+  assert.equal(withInventory.split('\n').filter(line => line.startsWith('fill: ')).length, 150);
+  // Medido sobre este escenario de 3 pasos: el prompt base son 1823
+  // caracteres y con el inventario lleno (150 líneas) pasa a 6381, +4558
+  // caracteres (~1,3k tokens de Opus). De esos, ~1125 son el bloque de
+  // instrucciones, fijo aunque el inventario tenga 10 líneas, y el resto
+  // escala con el inventario (aquí ~23 caracteres por línea; con selectores
+  // reales, más). Es el techo: buildElementInventoryContext corta en 150.
+  // Si el formato cambia y esto se dispara, lo cuenta este límite antes de
+  // que lo cuente la factura.
+  const growth = withInventory.length - bare.length;
+  assert.ok(growth > 2500 && growth < 5200, 'el bloque de inventario crece ' + growth + ' caracteres');
 });

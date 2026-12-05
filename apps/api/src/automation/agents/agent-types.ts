@@ -212,7 +212,7 @@ export const REGRESSION_INSTRUCTION = 'Para cada escenario indica "regression": 
 // element-inventory.ts). Vacío cuando no hay exploración previa: en ese
 // caso el agente sigue generando con su mejor estimación, como hacía antes
 // de esta feature — no bloqueamos la generación por falta de inventario.
-export function elementInventoryBlock(ctx: AgentContext): string {
+export function elementInventoryBlock(ctx: Pick<AgentContext, 'elementInventory'>): string {
   if (!ctx.elementInventory?.trim()) return '';
   return [
     '',

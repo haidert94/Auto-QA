@@ -4,6 +4,7 @@ const { test } = require('node:test');
 const {
   formatElementLine,
   buildElementInventoryContext,
+  inventoryTargets,
 } = require('../dist/automation/element-inventory');
 
 test('testid wins over text, name and id', () => {
@@ -95,4 +96,24 @@ test('buildElementInventoryContext skips pages whose elements are all unusable',
   ];
   const out = buildElementInventoryContext(pages);
   assert.equal(out, '# /keep\nclick-text: OK');
+});
+
+test('inventoryTargets recupera los objetivos citables y separa selector de texto', () => {
+  const context = buildElementInventoryContext([{ url: 'https://app.test/pago', elements: [
+    { tag: 'button', testid: 'pagar', testidAttr: 'data-testid', text: 'Pagar' },
+    { tag: 'a', text: 'Volver', href: '/carrito' },
+    { tag: 'input', name: 'cupon', type: 'email' },
+    { tag: 'input', label: 'Correo' },
+  ] }]);
+  const targets = inventoryTargets(context);
+  // El selector CSS y el texto/etiqueta van en conjuntos distintos: un
+  // click: con un texto visible no es un selector válido y al contrario.
+  assert.deepEqual([...targets.css].sort(), ['[data-testid="pagar"]', '[name="cupon"]']);
+  assert.deepEqual([...targets.accessible].sort(), ['Correo', 'Volver']);
+  // Las pistas que añade formatElementLine (el href de un enlace, el type
+  // de un input) no son parte del objetivo y no deben colarse.
+  assert.ok(context.includes('(enlace a /carrito)') && context.includes('(type=email)'));
+  assert.equal(inventoryTargets(''), null);
+  assert.equal(inventoryTargets(undefined), null);
+  assert.equal(inventoryTargets('# /solo-cabecera'), null);
 });

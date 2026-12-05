@@ -134,3 +134,37 @@ export async function latestExplorationInventory(
       Array.isArray(page.elements) && page.elements.length > 0)
     .map(page => ({ url: page.url, elements: page.elements as unknown as RawElement[] }));
 }
+
+// Sufijo informativo que formatElementLine() añade a una línea (el href de
+// un enlace, el type de un input). No es parte del objetivo del paso, así
+// que hay que quitarlo para recuperar el selector. Vive junto al formateador
+// a propósito: si allí se añade otra pista, aquí hay que reflejarla.
+const LINE_HINT = /\s+\((?:enlace a |type=)[^)]*\)$/u;
+const INVENTORY_LINE = /^(click|click-text|fill|fill-label):\s*(.+)$/u;
+
+export type InventoryTargets = {
+  // Objetivos que son selectores CSS (líneas click:/fill:), los únicos que
+  // nadie puede deducir de la prosa del caso.
+  css: Set<string>;
+  // Textos visibles y etiquetas (líneas click-text:/fill-label:).
+  accessible: Set<string>;
+};
+
+// Recupera del texto condensado los objetivos citables, para poder COMPROBAR
+// que un selector que devuelve un agente salió del inventario y no de su
+// imaginación. Se parsea el texto ya formateado (en vez de recorrer otra vez
+// los elementos crudos) para que la validación vea exactamente lo mismo que
+// el prompt le ofreció al modelo, incluidos el recorte a `limit` líneas y la
+// deduplicación.
+export function inventoryTargets(context: string | undefined): InventoryTargets | null {
+  if (!context?.trim()) return null;
+  const targets: InventoryTargets = { css: new Set(), accessible: new Set() };
+  for (const raw of context.split('\n')) {
+    const match = INVENTORY_LINE.exec(raw.trim());
+    if (!match) continue;
+    const target = match[2].replace(LINE_HINT, '').trim();
+    if (!target) continue;
+    (match[1] === 'click' || match[1] === 'fill' ? targets.css : targets.accessible).add(target);
+  }
+  return targets.css.size || targets.accessible.size ? targets : null;
+}
