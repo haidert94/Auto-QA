@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
-import { extractJson } from '../automation/agents/agent-types';
+import type { PrismaClient } from '@prisma/client';
+import { elementInventoryBlock, extractJson } from '../automation/agents/agent-types';
+import { buildElementInventoryContext, inventoryTargets, latestExplorationInventory, type InventoryTargets } from '../automation/element-inventory';
 import type { AiRouter } from '../ai/ai-router';
 import { FRAME_LOCATOR_OPERATIONS, PLAYWRIGHT_OPERATIONS, readAutomationSteps, readFramePath, readGeneratorSteps, type GeneratorStep } from './playwright-generator';
 import { DSL_DATA_VERBS, DSL_REQUIRED_DATA_VERBS } from './step-dsl';
@@ -45,7 +47,7 @@ export function currentAutomation(scenario: ScenarioSource & { automation?: unkn
   return prepared?.signature === automationSignature(scenario) ? prepared : null;
 }
 
-function buildAgentPrompt(scenario: ScenarioSource, source: GeneratorStep[]): string {
+function buildAgentPrompt(scenario: ScenarioSource, source: GeneratorStep[], elementInventory?: string): string {
   // Los valores de los pasos se insertan localmente después de validar la respuesta.
   const inputValues = source.flatMap(step => step.data && step.data.length > 2 ? [step.data] : []);
   const projected = (text: string) => {
@@ -69,9 +71,23 @@ function buildAgentPrompt(scenario: ScenarioSource, source: GeneratorStep[]): st
     'Usa rutas relativas a la raíz en navigate, expect-url y expect-http-ok. Conserva expect-http-ok como verificación de respuesta HTTP exitosa. Evita tráfico externo, acciones destructivas, credenciales y valores nuevos.',
     'Si falta información para cubrir el caso completo, devuelve {"actions":[]}.',
     'Operaciones permitidas: ' + PLAYWRIGHT_OPERATIONS.join(', ') + '. Los targets de click/fill/check/uncheck/expect-visible/expect-hidden/expect-checked son selectores CSS. El target de press es una sola tecla.',
+    // Mismo bloque que reciben los agentes que generan escenarios, para que
+    // la regla de citar el inventario sea una sola en todo el producto. El
+    // inventario es estructural (testids, nombres, etiquetas y textos
+    // visibles; el crawler nunca lee .value), así que no introduce datos
+    // que projected() tendría que redactar.
+    //
+    // Se añade una línea extra que los agentes de escenarios no necesitan:
+    // aquí la regla es verificable, y un selector CSS fuera del inventario
+    // lo rechaza translateAgentActions. Decirlo en el prompt evita que el
+    // modelo gaste una respuesta entera en algo que se va a descartar.
+    elementInventoryBlock({ elementInventory }),
+    elementInventory?.trim()
+      ? 'Con inventario disponible, el target de click y de fill debe ser una línea del inventario, literal. Si el elemento no está listado, usa click-text o fill-label con la etiqueta visible que sustente el caso, en vez de inventar un selector CSS: un selector CSS que no esté en el inventario se rechaza y el escenario queda sin automatizar.'
+      : '',
     'Devuelve únicamente JSON. Ejemplo de formato: {"actions":[{"step":1,"kind":"click-text","target":"Continuar"},{"step":2,"kind":"expect-text","target":"Resumen"}]}.',
     JSON.stringify({ title: projected(scenario.title), expectedResult: projected(scenario.expectedResult ?? ''), steps }),
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 }
 
 // El dato de un paso sale SIEMPRE del escenario, nunca del modelo: el prompt
@@ -100,7 +116,9 @@ function isValidTarget(kind: string, target: string, hasData: boolean): boolean 
   return true;
 }
 
-export function translateAgentActions(raw: unknown, source: GeneratorStep[]): GeneratorStep[] | null {
+export function translateAgentActions(
+  raw: unknown, source: GeneratorStep[], inventory?: InventoryTargets | null,
+): GeneratorStep[] | null {
   if (!Array.isArray(raw) || !raw.length || raw.length > MAX_ACTIONS) return null;
   const compiled: GeneratorStep[] = [];
   const pendingHttpChecks = new Set(source.flatMap((step, index) =>
@@ -116,6 +134,28 @@ export function translateAgentActions(raw: unknown, source: GeneratorStep[]): Ge
     const input = dataFromSource(kind, source[step - 1]);
     if (!isValidTarget(kind, target, !!input)) return null;
     const clean = target.trim();
+    // Cierra el hueco del selector: era el único campo de la respuesta del
+    // agente que ninguna validación comprobaba. Con inventario, el target de
+    // click y de fill (que por la DSL ES un selector CSS) tiene que salir del
+    // inventario; nadie puede deducir un selector CSS de la prosa del caso,
+    // así que uno que no esté listado está inventado y se rechaza igual que
+    // un verbo fuera de PLAYWRIGHT_OPERATIONS.
+    //
+    // Decisión deliberada para el elemento que el inventario NO cubre (la
+    // exploración no llegó a esa página, o el elemento solo aparece tras una
+    // interacción previa): NO se rompe la generación. La salida es
+    // click-text/fill-label, cuyo objetivo es una etiqueta o un texto visible
+    // que el escenario sí sustenta y que Playwright resuelve por
+    // accesibilidad; el prompt pide exactamente eso. Por eso esos dos verbos
+    // se aceptan aunque no figuren en el inventario y la exigencia recae solo
+    // sobre el selector CSS, que es lo no verificable de otra forma.
+    //
+    // Se limita a click/fill a propósito: los expect-* tienen que seguir
+    // libres o la aserción obligatoria podría volverse imposible en una
+    // página que la exploración no vio, y los demás verbos los emite el
+    // agente de forma marginal. Sin inventario (inventory nulo) no se
+    // comprueba nada: un proyecto sin exploración previa genera como antes.
+    if (inventory && (kind === 'click' || kind === 'fill') && !inventory.css.has(clean)) return null;
     // Sin dato no hay código que emitir para estos verbos: selectOption(''),
     // dragTo(locator('')) o un upload sin fixture no son un spec más flojo,
     // son un spec que falla. Se rechaza la acción y el escenario cae al
@@ -140,22 +180,34 @@ export function prepareStoredSteps(source: GeneratorStep[]) {
   return translateAgentActions(actions, source);
 }
 
+// El entorno hace falta para encontrar la exploración: el inventario se
+// guarda por (proyecto, entorno) y un escenario no tiene entorno propio, así
+// que lo resuelve quien llama (ver preparePlaywright) igual que lo resuelve
+// el pipeline de generación. Con environmentId nulo no hay inventario y el
+// camino es el de siempre.
 export async function prepareWithAgent(
-  scenario: ScenarioSource, router: AiRouter, context: { projectId: string; organizationId: string | null },
+  scenario: ScenarioSource, router: AiRouter,
+  context: { projectId: string; organizationId: string | null; environmentId: string | null },
+  prisma: Pick<PrismaClient, 'exploration'>,
 ): Promise<GeneratorStep[] | null> {
   const steps = readAutomationSteps(scenario.steps);
   if (!steps.length || steps.length > MAX_SOURCE_STEPS) return null;
+  // Mismas dos funciones que usa pipeline-runner para los agentes que generan
+  // escenarios: la prioridad de selector vive solo en element-inventory.ts.
+  const pages = await latestExplorationInventory(prisma, context.projectId, context.environmentId);
+  const elementInventory = pages.length ? buildElementInventoryContext(pages) : undefined;
   const response = await router.dispatch({
-    ...context,
+    projectId: context.projectId,
+    organizationId: context.organizationId,
     // Operación propia, no scenario-generation: esto emite código que se
     // ejecuta contra el entorno del cliente y va en el modelo más capaz.
     operation: 'automation-codegen',
     runKey: null,
     systemPrompt: 'Eres especialista en QA funcional autorizado. Devuelve exclusivamente el esquema JSON de acciones solicitado.',
-    prompt: buildAgentPrompt(scenario, steps),
+    prompt: buildAgentPrompt(scenario, steps, elementInventory),
     maxOutputTokens: 4200,
     timeoutMs: 25000,
   });
   if (response.usedFallback || response.model === 'rule-based') return null;
-  return translateAgentActions(extractJson<{ actions?: unknown }>(response.text)?.actions, steps);
+  return translateAgentActions(extractJson<{ actions?: unknown }>(response.text)?.actions, steps, inventoryTargets(elementInventory));
 }

@@ -372,7 +372,21 @@ export class ScenariosService {
         steps = reuse.prepared.steps;
         reusedFrom = reuse.sourceScenarioTitle;
       } else {
-        steps = await prepareWithAgent(scenario, this.ai, { projectId, organizationId: workspace.organizationId });
+        // El inventario de elementos de la Exploración se guarda por
+        // (proyecto, entorno) y un escenario no tiene entorno propio, así
+        // que hay que resolverlo aquí. Se toma el primer entorno del
+        // proyecto, que es el mismo criterio que usa el pipeline de
+        // generación (pipeline-runner.ts), con el orden explícito que allí
+        // queda implícito. Es una consulta de una fila y solo en el camino
+        // que llama a la IA, que ya cuesta segundos.
+        const environment = await this.prisma.environment.findFirst({
+          where: { projectId }, orderBy: [{ position: 'asc' }, { id: 'asc' }], select: { id: true },
+        });
+        steps = await prepareWithAgent(
+          scenario, this.ai,
+          { projectId, organizationId: workspace.organizationId, environmentId: environment?.id ?? null },
+          this.prisma,
+        );
       }
     }
     if (!steps) {
