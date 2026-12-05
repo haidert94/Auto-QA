@@ -17,13 +17,15 @@ import { SecretCipher } from '../../api/src/commerce/secret-cipher';
 import { scenarioRunEnvironmentError } from '../../api/src/runs/environment-policy';
 import { validationScopeSignature } from '../../api/src/runs/validation-scope';
 import { RUN_CANCELED_BY_USER, RUN_STOP_REQUESTED } from '../../api/src/runs/run-cancellation';
-import { readPreparedAutomation } from '../../api/src/scenarios/automation-agent';
+import { readPreparedAutomation, type PreparedAutomation } from '../../api/src/scenarios/automation-agent';
 import { readFrameRepair } from '../../api/src/scenarios/frame-repair-agent';
-import { FRAME_REPAIR_FILENAME } from '../../api/src/scenarios/frame-diagnostics-source';
+import { FAILED_STEP_FILENAME, FRAME_REPAIR_FILENAME } from '../../api/src/scenarios/frame-diagnostics-source';
+import { proposeSelectorRepair, readFailedStep, serializeSelectorRepair, type SelectorRepair } from '../../api/src/scenarios/selector-repair-agent';
+import { buildElementInventoryContext, latestExploration } from '../../api/src/automation/element-inventory';
 import type { EvidenceManifest } from '../../api/src/runs/evidence-types';
 import { diagnoseFailure, serializeDiagnosis, readDiagnosis, type FailureCategory } from '../../api/src/runs/failure-diagnosis';
 import { applyFlakiness, DEFAULT_FLAKINESS_CONFIG, type FlakinessResultSample, type FlakinessState } from '../../api/src/runs/flakiness-tracker';
-import { recommendRepair, serializeRepair, isStrategyAutomatable, type RepairStrategy } from '../../api/src/runs/repair-registry';
+import { diagnosisSuggestsSelectorRepair, recommendRepair, serializeRepair, isStrategyAutomatable, type RepairStrategy } from '../../api/src/runs/repair-registry';
 import { provisionFixture, readFixtureSteps, type FixtureStep } from '../../api/src/data-fixtures/provisioner';
 import { recordSemanticSnapshot } from '../../api/src/runs/semantic-snapshot-store';
 import { sha256 } from '../../api/src/runs/visual-baseline-store';
@@ -288,7 +290,22 @@ export async function runTestRun(
           hasTrace: Boolean(evidenceInfo.evidence?.trace),
           hasScreenshots: Boolean(evidenceInfo.evidence?.screenshots?.length),
         });
-        const repair = recommendRepair(diagnosis);
+        // Reparación de selector: solo se consulta el inventario cuando el
+        // diagnóstico lo justifica (gate en repair-registry), y la propuesta
+        // se persiste para que la interfaz la muestre. No se aplica aquí:
+        // repair-selector está fuera de RUNNER_EXECUTABLE a propósito.
+        // Sin automatización preparada no hay locator que reescribir, así que
+        // tampoco se busca.
+        const seeksSelectorRepair = !!prepared && diagnosisSuggestsSelectorRepair(diagnosis);
+        const selectorRepair = seeksSelectorRepair && prepared
+          ? await proposeSelectorRepairFor(prisma, claim, workdir, scenario, prepared, log)
+          : null;
+        const repair = recommendRepair(diagnosis, {
+          // Solo se informa cuando se buscó de verdad: si no se consultó el
+          // inventario el valor queda undefined y la recomendación es la
+          // histórica. Ver RepairContext en repair-registry.ts.
+          selectorRepairAvailable: seeksSelectorRepair ? !!selectorRepair : undefined,
+        });
         lastRepair = repair;
         repairAttempts.push({
           attempt: attemptIndex,
@@ -300,7 +317,11 @@ export async function runTestRun(
         });
         lastDiagnosisPayload = {
           ...serializeDiagnosis(diagnosis),
-          repair: { ...serializeRepair(repair), attempts: repairAttempts.slice() },
+          repair: {
+            ...serializeRepair(repair),
+            attempts: repairAttempts.slice(),
+            ...(selectorRepair ? { selector: serializeSelectorRepair(selectorRepair) } : {}),
+          },
         } as unknown as Prisma.InputJsonValue;
       }
 
@@ -659,6 +680,47 @@ async function uploadEvidence(
 // escenario (ordenada por `createdAt`, con `id` de desempate) y aplicando el
 // motor puro. Corre TRAS el COMMIT del TestResult (ya visible) y de forma
 // mejor-esfuerzo: un fallo aquí no revierte el run.
+// Junta las tres piezas que el proponedor de reparación de selector necesita
+// y que solo el runner tiene a mano: qué paso estaba en curso al fallar (lo
+// escribe el propio spec), el inventario de la última exploración del entorno,
+// y la prosa del escenario. Mejor-esfuerzo de principio a fin: cualquier pieza
+// que falte significa que no hay propuesta, nunca que el run falle distinto.
+//
+// Lo que NO hace, y es deliberado: no busca el paso por el mensaje de error de
+// Playwright. Ese mensaje trae el locator, no el ordinal, y dos pasos pueden
+// compartir locator. Sin el archivo del spec no se propone nada.
+async function proposeSelectorRepairFor(
+  prisma: PrismaClient,
+  claim: ExecutionClaim,
+  workdir: string,
+  scenario: { id: string; steps: unknown },
+  automation: PreparedAutomation,
+  log: Logger,
+): Promise<SelectorRepair | null> {
+  try {
+    const raw = await readFile(join(workdir, FAILED_STEP_FILENAME), 'utf8').catch(() => null);
+    const failedOrdinal = raw ? readFailedStep(JSON.parse(raw)) : null;
+    if (!failedOrdinal) return null;
+    const exploration = await latestExploration(prisma, claim.projectId, claim.environmentId);
+    if (!exploration) return null;
+    const repair = proposeSelectorRepair({
+      scenarioId: scenario.id,
+      automation,
+      source: readAutomationSteps(scenario.steps),
+      failedOrdinal,
+      inventory: buildElementInventoryContext(exploration.pages),
+      exploration: { id: exploration.id, finishedAt: exploration.finishedAt },
+    });
+    if (repair) {
+      log('INFO', 'reparación de selector propuesta para el paso ' + repair.ordinal + ' (' + repair.evidence + ')');
+    }
+    return repair;
+  } catch (error) {
+    log('WARN', 'no se pudo proponer reparación de selector: ' + (error instanceof Error ? error.message : String(error)));
+    return null;
+  }
+}
+
 // Busca un DataFixture asociado al par (scenarioId, environmentId) y lo
 // provisiona. Devuelve true si el provisioner terminó OK y el reintento
 // puede seguir; false si no hay fixture o hubo fallo (el bucle degrada).

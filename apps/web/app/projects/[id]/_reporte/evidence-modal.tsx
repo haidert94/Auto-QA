@@ -20,7 +20,24 @@ type DiagnosisPayload = {
     maxRetries?: number;
     backoffMs?: number;
     attempts?: Array<{ attempt: number; status?: string; category?: string; strategy?: string; errorMessage?: string | null }>;
+    // Locator alternativo que propuso el inventario de la exploración para el
+    // paso que falló. Lo escribe el runner (ver selector-repair-agent.ts) y
+    // solo aparece cuando el diagnóstico señala el selector y hay una
+    // correspondencia única en el inventario.
+    selector?: {
+      ordinal?: number;
+      previousAction?: string;
+      action?: string;
+      evidence?: 'selector-affinity' | 'scenario-prose';
+      exploration?: { id?: string; finishedAt?: string | null };
+      rationale?: string;
+    } | null;
   } | null;
+};
+
+const EVIDENCE_LABEL: Record<string, string> = {
+  'selector-affinity': 'el selector nuevo se parece al que falló',
+  'scenario-prose': 'el texto del paso describe ese elemento',
 };
 
 const CATEGORY_LABEL: Record<string, string> = {
@@ -75,6 +92,9 @@ export function RunEvidenceModal({ projectId, runId, resultId, scenarioId, envir
   const [applying, setApplying] = useState(false);
   const [applied, setApplied] = useState(false);
   const [applyError, setApplyError] = useState('');
+  const [applyingSelector, setApplyingSelector] = useState(false);
+  const [selectorApplied, setSelectorApplied] = useState(false);
+  const [selectorError, setSelectorError] = useState('');
   const [retrying, setRetrying] = useState(false);
   const [retried, setRetried] = useState(false);
   const [retryError, setRetryError] = useState('');
@@ -174,7 +194,30 @@ export function RunEvidenceModal({ projectId, runId, resultId, scenarioId, envir
     }
   }
 
+  async function applySelectorRepair() {
+    closeButton.current?.focus({ preventScroll: true });
+    setApplyingSelector(true);
+    setSelectorError('');
+    try {
+      const response = await fetch(path + '/apply-selector-repair', { method: 'POST', signal: AbortSignal.timeout(12000) });
+      if (!response.ok) {
+        const detail = await response.json().catch(() => null);
+        setSelectorError(typeof detail?.message === 'string' ? detail.message : 'No se pudo aplicar el locator propuesto.');
+        return;
+      }
+      setSelectorApplied(true);
+    } catch {
+      setSelectorError('No se pudo confirmar si se aplicó el locator. Revisa la automatización del escenario.');
+    } finally {
+      setApplyingSelector(false);
+    }
+  }
+
   const repair = manifest?.frameRepair;
+  // Se exige la terna completa: sin ordinal, sin acción nueva o sin la que
+  // falló no hay nada que mostrar ni que aplicar.
+  const selector = manifest?.diagnosis?.repair?.selector;
+  const selectorRepair = selector?.ordinal && selector.action && selector.previousAction ? selector : null;
   const images = manifest?.manual?.screenshots.map(shot => ({
     src: shot.data, label: shot.filename, filename: shot.filename,
   })) ?? manifest?.screenshots.map(shot => ({
@@ -236,7 +279,28 @@ export function RunEvidenceModal({ projectId, runId, resultId, scenarioId, envir
             {applied && <p role="status">Solución aplicada al código. Vuelve a ejecutar el escenario para comprobarla.</p>}
             {applyError && <p role="alert">{applyError}</p>}
           </div>}
-          {manifest && !repair && explainFailure && <p className="muted">Esta ejecución no tiene una corrección de código comprobable.</p>}
+          {selectorRepair && explainFailure && <div className="run-evidence-explanation">
+            <h4>Locator alternativo propuesto</h4>
+            <p>El selector del paso {selectorRepair.ordinal} no encontró el elemento. El inventario de la última
+              exploración ofrece uno distinto para ese paso, emparejado porque {EVIDENCE_LABEL[selectorRepair.evidence ?? ''] ?? 'coincide con el inventario'}.
+              Solo cambia dónde se busca el elemento: la acción, los datos y las comprobaciones del escenario se conservan.</p>
+            <pre>{selectorRepair.previousAction}{'\n→ '}{selectorRepair.action}</pre>
+            {selectorRepair.exploration?.id && <p className="muted">
+              <small>Exploración {selectorRepair.exploration.id}
+                {selectorRepair.exploration.finishedAt
+                  ? ', terminada el ' + new Date(selectorRepair.exploration.finishedAt).toLocaleString('es-ES')
+                  : ', sin fecha de fin registrada'}.
+                El inventario no acota su antigüedad: comprueba que esa exploración es lo bastante reciente antes de aplicar.</small>
+            </p>}
+            <div className="actions">
+              <button type="button" onClick={() => void applySelectorRepair()} disabled={applyingSelector || selectorApplied}>
+                {applyingSelector ? 'Aplicando…' : 'Aplicar locator propuesto'}
+              </button>
+            </div>
+            {selectorApplied && <p role="status">Locator aplicado al código. Vuelve a ejecutar el escenario para comprobarlo.</p>}
+            {selectorError && <p role="alert">{selectorError}</p>}
+          </div>}
+          {manifest && !repair && !selectorRepair && explainFailure && <p className="muted">Esta ejecución no tiene una corrección de código comprobable.</p>}
           {manifest?.diagnosis?.category && <div className="run-evidence-explanation run-evidence-diagnosis">
             <h4>Diagnóstico automático</h4>
             <p>

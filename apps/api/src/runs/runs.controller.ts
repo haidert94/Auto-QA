@@ -129,6 +129,18 @@ export class RunsController {
     return this.service.applyFrameRepair(projectId, runId, resultId, workspace);
   }
 
+  @Post('projects/:projectId/runs/:runId/results/:resultId/apply-selector-repair')
+  @RequiresRole('EDITOR')
+  @RequiresPlanCapability('AI_FAILURE_EXPLANATION')
+  applySelectorRepair(
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('runId', ParseUUIDPipe) runId: string,
+    @Param('resultId', ParseUUIDPipe) resultId: string,
+    @CurrentWorkspace() workspace: Workspace,
+  ) {
+    return this.service.applySelectorRepair(projectId, runId, resultId, workspace);
+  }
+
   @Post('projects/:projectId/runs/:runId/results/:resultId/retry-with-repair')
   @RequiresRole('EDITOR')
   @RequiresPlanCapability('BROWSER_TESTS')

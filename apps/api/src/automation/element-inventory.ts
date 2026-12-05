@@ -112,27 +112,58 @@ export function buildElementInventoryContext(
   return lines.join('\n');
 }
 
-// Lee la exploración COMPLETED más reciente para el proyecto+entorno y
-// devuelve sus páginas con el inventario crudo ya parseado. Degrada a
-// array vacío si no hay exploraciones, el entorno no coincide, o las
-// páginas no tienen inventario (exploraciones previas a esta feature).
+export type InventoryPage = { url: string; elements: RawElement[] };
+
+// La exploración de la que sale el inventario, con su identidad. Los agentes
+// de generación no la necesitan —les basta el texto—, pero una reparación sí:
+// sin saber de qué mapa viene la propuesta, una basada en una exploración de
+// hace meses y otra de hace una hora se ven idénticas. Ver
+// scenarios/selector-repair-agent.ts (ExplorationSource).
+export type LatestExploration = {
+  id: string;
+  finishedAt: Date | null;
+  pages: InventoryPage[];
+};
+
+// Lee la exploración COMPLETED más reciente para el proyecto+entorno, con su
+// id, su fecha de fin y sus páginas con el inventario crudo ya parseado.
+// Degrada a null si no hay exploraciones o el entorno no coincide; las páginas
+// sin inventario (exploraciones previas a esta feature) se filtran, así que
+// `pages` puede quedar vacío con una exploración real detrás.
+//
+// OJO con la antigüedad: filtra por COMPLETED y ordena por finishedAt desc,
+// pero NO acota cuánto puede haber envejecido. Una exploración de hace meses
+// entra igual. Poner un límite de frescura es decisión de producto; quien use
+// esto para proponer un cambio de código tiene que decir de qué exploración
+// viene para que se pueda juzgar.
+export async function latestExploration(
+  prisma: Pick<PrismaClient, 'exploration'>,
+  projectId: string,
+  environmentId: string | null,
+): Promise<LatestExploration | null> {
+  if (!environmentId) return null;
+  if (!prisma.exploration?.findFirst) return null;
+  const exploration = await prisma.exploration.findFirst({
+    where: { projectId, environmentId, status: 'COMPLETED' },
+    orderBy: { finishedAt: 'desc' },
+    select: { id: true, finishedAt: true, pages: { select: { url: true, elements: true }, orderBy: { position: 'asc' } } },
+  });
+  if (!exploration) return null;
+  const pages = exploration.pages
+    .filter((page): page is typeof page & { elements: NonNullable<typeof page.elements> } =>
+      Array.isArray(page.elements) && page.elements.length > 0)
+    .map(page => ({ url: page.url, elements: page.elements as unknown as RawElement[] }));
+  return { id: exploration.id, finishedAt: exploration.finishedAt ?? null, pages };
+}
+
+// Las páginas de esa exploración, sin su identidad: lo que necesitan los
+// agentes de generación, que solo citan líneas del inventario.
 export async function latestExplorationInventory(
   prisma: Pick<PrismaClient, 'exploration'>,
   projectId: string,
   environmentId: string | null,
-): Promise<Array<{ url: string; elements: RawElement[] }>> {
-  if (!environmentId) return [];
-  if (!prisma.exploration?.findFirst) return [];
-  const exploration = await prisma.exploration.findFirst({
-    where: { projectId, environmentId, status: 'COMPLETED' },
-    orderBy: { finishedAt: 'desc' },
-    select: { pages: { select: { url: true, elements: true }, orderBy: { position: 'asc' } } },
-  });
-  if (!exploration) return [];
-  return exploration.pages
-    .filter((page): page is typeof page & { elements: NonNullable<typeof page.elements> } =>
-      Array.isArray(page.elements) && page.elements.length > 0)
-    .map(page => ({ url: page.url, elements: page.elements as unknown as RawElement[] }));
+): Promise<InventoryPage[]> {
+  return (await latestExploration(prisma, projectId, environmentId))?.pages ?? [];
 }
 
 // Sufijo informativo que formatElementLine() añade a una línea (el href de

@@ -129,7 +129,28 @@ let scenarioRuns = scenarios.slice(0, 2).map((scenario, i) => ({
 const queuedRequests = [];
 const reportExplanationRequests = [];
 let reportRepairRequests = 0;
+let reportSelectorRepairRequests = 0;
 const reportFrameRepair = { step: 3, frames: ['iframe[id="checkout"]'] };
+// Propuesta de locator alternativo, tal como la escribe el runner en
+// TestResult.diagnosis.repair.selector (ver selector-repair-agent.ts).
+const reportSelectorRepair = {
+  ordinal: 2,
+  previousAction: 'click: [data-testid="pagar"]',
+  action: 'click: [data-testid="pagar-ahora"]',
+  evidence: 'selector-affinity',
+  exploration: { id: 'exp-77', finishedAt: '2026-11-30T10:00:00.000Z' },
+  rationale: 'Locator tomado del inventario de la exploración exp-77.',
+};
+const reportDiagnosis = {
+  engine: 'autoqa-diagnosis@1', category: 'test', confidence: 0.8,
+  signals: [{ code: 'selector-not-found', category: 'test', weight: 3 }],
+  repair: {
+    engine: 'autoqa-repair@2', strategy: 'repair-selector', executor: 'human', automatable: false,
+    maxRetries: 1, backoffMs: 0,
+    rationale: 'El selector del paso no resuelve ningún elemento y el inventario ofrece un locator alternativo.',
+    selector: reportSelectorRepair,
+  },
+};
 const reportExplanation = 'Descripción\nEl navegador no recibió la confirmación.\n\nPosible solución\nComprueba la respuesta del servicio de checkout.';
 const reportError = 'Timeout <checkout> & "callback" </failure><evil/>\u0000';
 const reportRuns = ['PASSED', 'FAILED', 'BLOCKED', 'SKIPPED', 'QUEUED', 'RUNNING', 'NO_RESULT'].map((status, i) => ({
@@ -468,11 +489,17 @@ const api = createServer(async (request, response) => {
   }
   const failedEvidencePath = `${base}/runs/${reportRuns[1].id}/results/${reportRuns[1].results[0].id}`;
   if (request.method === 'GET' && path === failedEvidencePath + '/evidence') {
-    return send({ status: 'FAILED', trace: null, video: null, screenshots: [], frameRepair: reportFrameRepair });
+    return send({ status: 'FAILED', trace: null, video: null, screenshots: [],
+      frameRepair: reportFrameRepair, diagnosis: reportDiagnosis });
   }
   if (request.method === 'POST' && path === failedEvidencePath + '/apply-solution') {
     reportRepairRequests++;
     return send({ scenarioId: reportRuns[1].scenarioId, automationId: 'synthetic-repair' });
+  }
+  if (request.method === 'POST' && path === failedEvidencePath + '/apply-selector-repair') {
+    reportSelectorRepairRequests++;
+    return send({ scenarioId: reportRuns[1].scenarioId, automationId: 'synthetic-selector-repair',
+      ordinal: reportSelectorRepair.ordinal, action: reportSelectorRepair.action });
   }
   const evidenceBase = `${base}/runs/${reportRuns[0].id}/results/${reportRuns[0].results[0].id}`;
   if (path === evidenceBase + '/evidence') return send({
@@ -2322,6 +2349,7 @@ async function verifyReportEvidence(page) {
   reportMode = true;
   reportExplanationRequests.length = 0;
   reportRepairRequests = 0;
+  reportSelectorRepairRequests = 0;
   try {
     await page.getByRole('tab', { name: 'Reportes', exact: true }).click();
     const report = page.getByRole('region', { name: 'Reporte de ejecuciones', exact: true });
@@ -2378,6 +2406,24 @@ async function verifyReportEvidence(page) {
     await expect(detail).toContainText('Solución aplicada al código.');
     await expect(apply).toBeDisabled();
     assert.equal(reportRepairRequests, 1);
+
+    // Locator alternativo propuesto por el inventario de la exploración. Es
+    // una propuesta, no una autorreparación: tiene que verse el paso, los dos
+    // locators, de qué exploración sale y el aviso de antigüedad ANTES de que
+    // haya un botón que lo aplique.
+    await expect(detail).toContainText('Locator alternativo propuesto');
+    await expect(detail).toContainText('El selector del paso 2 no encontró el elemento');
+    await expect(detail).toContainText('click: [data-testid="pagar"]');
+    await expect(detail).toContainText('click: [data-testid="pagar-ahora"]');
+    await expect(detail).toContainText('Exploración exp-77');
+    await expect(detail).toContainText('comprueba que esa exploración es lo bastante reciente');
+    assert.equal(reportSelectorRepairRequests, 0, 'la propuesta no se aplica sola');
+    const applySelector = detail.getByRole('button', { name: 'Aplicar locator propuesto', exact: true });
+    await applySelector.click();
+    await expect(detail).toContainText('Locator aplicado al código.');
+    await expect(applySelector).toBeDisabled();
+    assert.equal(reportSelectorRepairRequests, 1);
+
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
 
@@ -2387,6 +2433,9 @@ async function verifyReportEvidence(page) {
     await expect(detail).toContainText('No se registró un mensaje de error para esta ejecución.');
     await expect(detail.getByRole('heading', { name: 'Descripción y posible solución' })).toHaveCount(0);
     await expect(detail.getByRole('button', { name: 'Aplicar solución' })).toHaveCount(0);
+    // Sin propuesta no hay botón: una ejecución bloqueada no ofrece reparar
+    // un locator que nadie comprobó.
+    await expect(detail.getByRole('button', { name: 'Aplicar locator propuesto' })).toHaveCount(0);
     await page.keyboard.press('Escape');
     console.log('PASS Reportes abre el error y el análisis de la ejecución seleccionada, con reintento y reutilización.');
   } finally {

@@ -52,6 +52,11 @@ const llamadas = [
     'apps/web/app/projects/[id]/reporte/page.tsx'],
   ['GET', `/api/projects/${project}/report/autorepair.csv`,
     'apps/web/app/projects/[id]/reporte/page.tsx'],
+  // Botón "Aplicar locator propuesto" del modal de evidencias. Sin su
+  // route.ts el botón daría 404 y la propuesta de reparación de selector
+  // quedaría solo de adorno.
+  ['POST', `/api/projects/${project}/runs/${resource}/results/${resource}/apply-selector-repair`,
+    'apps/web/app/projects/[id]/_reporte/evidence-modal.tsx'],
 ];
 
 let web;

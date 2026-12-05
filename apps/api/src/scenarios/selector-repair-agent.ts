@@ -9,8 +9,12 @@
 // cualquier issue bloqueante. Puro: ni BD ni red. El inventario llega ya
 // condensado (buildElementInventoryContext) desde quien sí consulta.
 //
-// NO aplica nada: devuelve la propuesta. Quién la ejecuta lo decide
-// repair-registry.ts, donde repair-selector queda fuera de RUNNER_EXECUTABLE.
+// El runner NO aplica nada: propone, y la propuesta se persiste en
+// TestResult.diagnosis.repair.selector para que la interfaz la muestre.
+// repair-selector sigue fuera de RUNNER_EXECUTABLE en repair-registry.ts, así
+// que ningún reintento automático la ejecuta. Aplicarla es un clic de una
+// persona que ya la leyó: applySelectorRepair(), al final de este fichero,
+// con las mismas guardas y el mismo linter que la propuesta.
 //
 // ───────────────────────────── EMPAREJAMIENTO ─────────────────────────────
 //
@@ -117,7 +121,12 @@ export type SelectorRepairInput = {
   exploration: ExplorationSource;
 };
 
-export type SelectorRepair = {
+// Lo que se persiste de la propuesta, en TestResult.diagnosis.repair.selector.
+// Sin los pasos: son recomputables a partir del ordinal y la acción nueva, y
+// guardarlos duplicaría la automatización dentro del diagnóstico de cada
+// fallo. Mismo criterio que frame-repair, que persiste {step, frames} y
+// reconstruye el resto al aplicar.
+export type SelectorRepairHint = {
   ordinal: number;
   previousAction: string;
   action: string;
@@ -127,8 +136,74 @@ export type SelectorRepair = {
   // Trazabilidad del mapa, normalizada: la fecha en ISO o null.
   exploration: { id: string; finishedAt: string | null };
   rationale: string;
-  steps: GeneratorStep[];
 };
+
+export type SelectorRepair = SelectorRepairHint & { steps: GeneratorStep[] };
+
+// Tope del ordinal, el mismo que readFrameRepair: un paso fuera de ese rango
+// no viene de una automatización que este producto genere.
+const MAX_ORDINAL = 100;
+const EVIDENCE_KINDS: ReadonlySet<string> = new Set<SelectorRepairEvidence>(['selector-affinity', 'scenario-prose']);
+const MAX_RATIONALE_LENGTH = 1000;
+
+// Lee la propuesta persistida. Viene de una columna Json que escribe el
+// worker, así que se valida entera: forma, rango del ordinal, verbos
+// reparables y caracteres del objetivo. Una propuesta que no valida se
+// descarta —no se repara— porque aplicarla reescribe el código que corre
+// contra el entorno del cliente.
+export function readSelectorRepair(raw: unknown): SelectorRepairHint | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const { ordinal, previousAction, action, evidence, exploration, rationale } = raw as Partial<SelectorRepairHint>;
+  if (typeof ordinal !== 'number' || !Number.isInteger(ordinal) || ordinal < 1 || ordinal > MAX_ORDINAL) return null;
+  if (!repairableAction(previousAction) || !repairableAction(action)) return null;
+  if (previousAction === action) return null;
+  if (typeof evidence !== 'string' || !EVIDENCE_KINDS.has(evidence)) return null;
+  if (!exploration || typeof exploration !== 'object') return null;
+  const id = typeof exploration.id === 'string' ? exploration.id.trim() : '';
+  if (!id || id.length > 100) return null;
+  const finishedAt = typeof exploration.finishedAt === 'string' && exploration.finishedAt.trim()
+    ? exploration.finishedAt.trim().slice(0, 40) : null;
+  return {
+    ordinal,
+    previousAction: previousAction as string,
+    action: action as string,
+    evidence: evidence as SelectorRepairEvidence,
+    exploration: { id, finishedAt },
+    rationale: typeof rationale === 'string' ? rationale.slice(0, MAX_RATIONALE_LENGTH) : '',
+  };
+}
+
+// `verbo: objetivo` con un verbo reparable y un objetivo utilizable.
+function repairableAction(action: unknown): boolean {
+  if (typeof action !== 'string') return false;
+  const separator = action.indexOf(':');
+  if (separator < 0) return false;
+  const verb = action.slice(0, separator).trim().toLowerCase();
+  const target = action.slice(separator + 1).trim();
+  if (!CLICK_VERBS.has(verb) && !FILL_VERBS.has(verb)) return false;
+  return !!target && target.length <= MAX_TARGET_LENGTH && !UNSAFE_TARGET.test(target);
+}
+
+export function serializeSelectorRepair(repair: SelectorRepair): Record<string, unknown> {
+  return {
+    ordinal: repair.ordinal,
+    previousAction: repair.previousAction,
+    action: repair.action,
+    evidence: repair.evidence,
+    exploration: repair.exploration,
+    rationale: repair.rationale,
+  };
+}
+
+// El paso que estaba en curso cuando el test falló, tal como lo escribe el
+// spec (ver FAILED_STEP_FILENAME en frame-diagnostics-source.ts). Solo se usa
+// el ordinal: el objetivo y el verbo se leen de la automatización ejecutada,
+// que es la fuente de verdad de lo que corrió.
+export function readFailedStep(raw: unknown): number | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const { step } = raw as { step?: unknown };
+  return typeof step === 'number' && Number.isInteger(step) && step >= 1 && step <= MAX_ORDINAL ? step : null;
+}
 
 export function proposeSelectorRepair(input: SelectorRepairInput): SelectorRepair | null {
   // Sin identificador de exploración la propuesta no sería auditable, y una
@@ -165,29 +240,8 @@ export function proposeSelectorRepair(input: SelectorRepairInput): SelectorRepai
   if (!picked) return null;
 
   const action = picked.candidate.verb + ': ' + picked.candidate.target;
-  if (action === failed.action) return null;
-  if (UNSAFE_TARGET.test(picked.candidate.target) || picked.candidate.target.length > MAX_TARGET_LENGTH) return null;
-  // Un fallback tiene que llevar el mismo verbo que la acción principal
-  // (readFallbacks lo exige para emitir locator.or()). Si el locator nuevo
-  // cambia de verbo, los fallbacks del paso dejarían de corresponder, y
-  // tocarlos sería cambiar más que el locator: no se propone.
-  if (picked.candidate.verb !== verb && failed.fallbacks?.length) return null;
-  // Un paso dentro de un iframe solo se puede reescribir a un verbo que
-  // acepte frameLocator. Hoy los cuatro verbos reparables están en la lista;
-  // la guarda está para que ampliarla no abra un agujero en silencio.
-  if (failed.frames?.length && !FRAME_LOCATOR_OPERATIONS.includes(picked.candidate.verb)) return null;
-
-  // Solo cambia el locator. Los datos, el texto esperado, la ruta del iframe,
-  // los fallbacks, el ámbito de pestaña y los demás pasos se conservan
-  // exactamente como en la automatización que se ejecutó.
-  const steps = input.automation.steps.map((step, position) => position === index ? { ...step, action } : step);
-  const spec = generateSpec({ id: input.scenarioId, title: input.automation.title, steps }, true);
-  const issues = [
-    ...lintPreparedSteps(steps),
-    ...lintGeneratedCode(spec, steps.some(step => step.action.startsWith('expect-'))),
-    ...lintGeneratedCode(generateSharedSteps(steps)),
-  ];
-  if (hasBlockingIssue(issues)) return null;
+  const steps = rewriteLocator(input.scenarioId, input.automation, index, action);
+  if (!steps) return null;
 
   const exploration = { id: explorationId, finishedAt: isoDate(input.exploration.finishedAt) };
   return {
@@ -202,6 +256,67 @@ export function proposeSelectorRepair(input: SelectorRepairInput): SelectorRepai
       + '. El inventario no acota su antigüedad: comprobar que la exploración es suficientemente reciente antes de aplicar la propuesta.',
     steps,
   };
+}
+
+// Aplica una propuesta ya leída y validada sobre la automatización ACTUAL del
+// escenario. Es el camino del botón de la interfaz, y pasa por las mismas
+// guardas y el mismo linter que el proponedor —no da por bueno lo persistido—
+// porque entre proponer y aplicar pudo cambiar el escenario.
+//
+// Exige que el paso siga teniendo la acción que falló: si ya no la tiene,
+// alguien lo editó y aplicar pisaría ese cambio. La igualdad de firma que
+// comprueba el llamador (runs.service) cubre el caso general; esto cubre el
+// paso concreto y no depende de que el llamador lo haga.
+export function applySelectorRepair(
+  scenarioId: string, automation: PreparedAutomation, hint: SelectorRepairHint,
+): GeneratorStep[] | null {
+  const index = automation.steps.findIndex(step => step.ordinal === hint.ordinal);
+  if (index < 0 || automation.steps[index].action !== hint.previousAction) return null;
+  return rewriteLocator(scenarioId, automation, index, hint.action);
+}
+
+// Cambia SOLO el locator del paso `index` y devuelve los pasos nuevos, o null
+// si la reescritura no es segura. Única puerta por la que pasan tanto la
+// propuesta como su aplicación, para que las guardas no se separen.
+function rewriteLocator(
+  scenarioId: string, automation: PreparedAutomation, index: number, action: string,
+): GeneratorStep[] | null {
+  const failed = automation.steps[index];
+  if (!failed || action === failed.action) return null;
+  const separator = action.indexOf(':');
+  if (separator < 0) return null;
+  const verb = action.slice(0, separator).trim().toLowerCase();
+  const target = action.slice(separator + 1).trim();
+  if (!target || UNSAFE_TARGET.test(target) || target.length > MAX_TARGET_LENGTH) return null;
+
+  // El verbo nuevo tiene que ser del mismo grupo que el viejo: un click sigue
+  // siendo un click y un fill un fill. Lo que cambia es la pista con la que se
+  // localiza el elemento (el inventario puede preferir el texto visible al
+  // selector CSS), nunca lo que el paso hace.
+  const previous = failed.action.slice(0, failed.action.indexOf(':')).trim().toLowerCase();
+  const group = CLICK_VERBS.has(previous) ? CLICK_VERBS : FILL_VERBS.has(previous) ? FILL_VERBS : null;
+  if (!group || !group.has(verb)) return null;
+  // Un fallback tiene que llevar el mismo verbo que la acción principal
+  // (readFallbacks lo exige para emitir locator.or()). Si el locator nuevo
+  // cambia de verbo, los fallbacks del paso dejarían de corresponder, y
+  // tocarlos sería cambiar más que el locator: no se reescribe.
+  if (verb !== previous && failed.fallbacks?.length) return null;
+  // Un paso dentro de un iframe solo se puede reescribir a un verbo que
+  // acepte frameLocator. Hoy los cuatro verbos reparables están en la lista;
+  // la guarda está para que ampliarla no abra un agujero en silencio.
+  if (failed.frames?.length && !FRAME_LOCATOR_OPERATIONS.includes(verb)) return null;
+
+  // Solo cambia el locator. Los datos, el texto esperado, la ruta del iframe,
+  // los fallbacks, el ámbito de pestaña y los demás pasos se conservan
+  // exactamente como en la automatización que se ejecutó.
+  const steps = automation.steps.map((step, position) => position === index ? { ...step, action } : step);
+  const spec = generateSpec({ id: scenarioId, title: automation.title, steps }, true);
+  const issues = [
+    ...lintPreparedSteps(steps),
+    ...lintGeneratedCode(spec, steps.some(step => step.action.startsWith('expect-'))),
+    ...lintGeneratedCode(generateSharedSteps(steps)),
+  ];
+  return hasBlockingIssue(issues) ? null : steps;
 }
 
 // Las dos fuentes de evidencia, en orden. La afinidad de selector gana cuando
