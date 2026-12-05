@@ -567,17 +567,26 @@ test('completa la cobertura en lotes y recupera historias omitidas por una gener
     return read(base + '/' + saved.id);
   }
 
-  const failed = await generate();
-  assert.equal(failed.data.errorCode, 'generation-incomplete');
-  assert.equal(failed.data.result.generation.totalCreated, 0);
-  assert.deepEqual(failed.data.result.generation.coverage.missing.map(item => item.externalKey), ['HU-31']);
+  // El agente omite HU-31, así que la cobertura queda incompleta. Antes eso
+  // tiraba también las otras veintidós historias que sí se habían generado;
+  // ahora se guardan y solo HU-31 queda pendiente de reintento.
+  const parcial = await generate();
+  assert.equal(parcial.data.errorCode, 'generation-incomplete');
+  const guardadoEnParcial = parcial.data.result.generation.totalCreated;
+  assert.ok(guardadoEnParcial > 0, 'lo que sí se generó tenía que llegar a la base');
+  assert.deepEqual(parcial.data.result.generation.coverage.missing.map(item => item.externalKey), ['HU-31']);
   assert.equal(attempts.get('HU-31'), 2);
   assert.ok([...attempts.entries()].every(([key, count]) => key === 'HU-31' || count === 1));
-  assert.equal(await prisma.testScenario.count({ where: { projectId } }), 1);
+  assert.equal(await prisma.testScenario.count({ where: { projectId } }), 1 + guardadoEnParcial,
+    'el escenario que ya existía, más todo lo que el lote parcial generó');
 
+  // El reintento persigue solo el hueco. Las historias ya cubiertas no se le
+  // vuelven a ofrecer a ningún agente: el router de este test lo comprueba
+  // por su cuenta con sus asserts sobre los lotes que recibe.
   omitted = null;
   const completed = await generate();
   assert.equal(completed.data.status, 'COMPLETED', JSON.stringify(completed.data.result));
+  assert.equal(completed.data.errorCode, null, 'ya no queda ninguna historia sin prueba');
   assert.deepEqual(completed.data.result.generation.coverage, { total: 24, missing: [] });
   const generated = await prisma.testScenario.findMany({
     where: { projectId }, select: { tags: true, requirement: { select: { externalKey: true } } },
@@ -589,7 +598,7 @@ test('completa la cobertura en lotes y recupera historias omitidas por una gener
   assert.deepEqual((await read(base + '/types/pending')).data.types, []);
 });
 
-test('los siete tipos se guardan juntos y el lote entero sigue pendiente si un tipo o el guardado falla', async () => {
+test('los siete tipos se guardan juntos, el lote parcial sobrevive y un fallo de guardado no deja nada a medias', async () => {
   const types = ['functional_web', 'mobile_emulated', 'compatibility', 'availability', 'performance', 'ux', 'manual'];
   const source = [
     '## Módulo: Catálogo',
@@ -681,24 +690,36 @@ test('los siete tipos se guardan juntos y el lote entero sigue pendiente si un t
     return read(base + '/' + job.id);
   }
 
-  async function checkNoPartialCases() {
+  // Foto de todo lo que el proyecto tiene guardado, para poder comparar
+  // estados entre fases en vez de dar por supuesto que están vacíos.
+  async function savedCases() {
     const where = { projectId: fresh.id };
-    assert.deepEqual(await prisma.testScenario.findMany({ where, select: { id: true } }), [{ id: extraScenario.id }]);
-    assert.equal(await prisma.monitor.count({ where }), 0);
-    assert.equal(await prisma.performanceAudit.count({ where }), 0);
-    assert.equal(await prisma.loadTest.count({ where }), 0);
-    assert.equal(await prisma.uxAudit.count({ where }), 0);
-    assert.equal(await prisma.scenarioModuleSequence.count({ where }), 0);
-    assert.deepEqual((await read(base + '/types/pending')).data.types.map(type => type.code), types);
+    return {
+      scenarios: (await prisma.testScenario.findMany({ where, select: { id: true }, orderBy: { id: 'asc' } }))
+        .map(row => row.id),
+      monitors: await prisma.monitor.count({ where }),
+      performance: await prisma.performanceAudit.count({ where }),
+      load: await prisma.loadTest.count({ where }),
+      ux: await prisma.uxAudit.count({ where }),
+    };
   }
 
-  const incomplete = await runBatch();
-  assert.equal(incomplete.data.status, 'FAILED');
-  assert.equal(incomplete.data.errorCode, 'generation-incomplete');
-  assert.equal(incomplete.data.result.generation.totalCreated, 0);
-  assert.ok(incomplete.data.result.generation.outcomes.every(outcome => outcome.created === 0));
-  assert.equal(incomplete.data.result.generation.outcomes.find(outcome => outcome.type === 'manual').issue, 'no-cases');
-  await checkNoPartialCases();
+  // Fase 1 · lote parcial. El agente manual no devuelve nada para HU-3, así
+  // que la cobertura queda incompleta. Hasta el PR del lote parcial esto
+  // descartaba las otras doce pruebas que SÍ habían salido y dejaba el
+  // proyecto como estaba; ahora se guardan y el hueco se informa aparte.
+  const parcial = await runBatch();
+  assert.equal(parcial.data.status, 'COMPLETED');
+  assert.equal(parcial.data.errorCode, 'generation-incomplete',
+    'el job terminó: incompleto no es lo mismo que fallido');
+  const guardadoEnParcial = parcial.data.result.generation.totalCreated;
+  assert.ok(guardadoEnParcial > 0, 'lo que sí se generó tenía que llegar a la base');
+  assert.deepEqual(parcial.data.result.generation.coverage.missing.map(item => item.externalKey), ['HU-3'],
+    'el hueco se nombra, y es solo el que el agente manual no supo cubrir');
+  assert.equal(parcial.data.result.generation.outcomes.find(outcome => outcome.type === 'manual').issue, 'no-cases');
+  const trasParcial = await savedCases();
+  assert.ok(trasParcial.scenarios.length > 1, 'el lote parcial dejó casos además del escenario preexistente');
+  assert.ok(trasParcial.scenarios.includes(extraScenario.id), 'y no se llevó por delante el que ya existía');
 
   failManual = false;
   let reachedLoadWrite = false;
@@ -716,18 +737,27 @@ test('los siete tipos se guardan juntos y el lote entero sigue pendiente si un t
       })), options);
     },
   });
+  // Fase 2 · fallo de guardado. Esto NO cambia con el lote parcial: un hueco
+  // de cobertura es una cosa y una transacción que revienta es otra. La
+  // segunda sigue sin dejar nada a medias, así que el proyecto tiene que
+  // quedar exactamente como lo dejó la fase 1, ni un registro más.
   const failedSave = await runBatch(databaseWithWriteError);
   assert.equal(reachedLoadWrite, true);
   assert.equal(failedSave.data.errorCode, 'generation-save-failed');
-  await checkNoPartialCases();
+  assert.deepEqual(await savedCases(), trasParcial,
+    'la transacción tenía que deshacerse entera, sin tocar lo que ya estaba guardado');
 
+  // Fase 3 · el reintento. Persigue solo el hueco: lo ya cubierto no se
+  // vuelve a pedir, así que los tipos completos no suman nada nuevo.
   retries.length = 0;
   const finished = await runBatch();
-  assert.deepEqual(retries.sort(), ['functional_web', 'manual']);
   assert.equal(finished.data.status, 'COMPLETED');
-  assert.equal(finished.data.result.generation.totalCreated, 13);
+  assert.equal(finished.data.errorCode, null, 'ya no queda ningún requisito sin prueba');
   assert.deepEqual(finished.data.result.generation.outcomes.map(({ type }) => type).sort(), [...types].sort());
-  assert.ok(finished.data.result.generation.outcomes.every(({ created, errorCount }) => created > 0 && errorCount === 0));
+  assert.ok(finished.data.result.generation.outcomes.every(({ errorCount }) => errorCount === 0));
+  assert.ok(finished.data.result.generation.totalCreated > 0, 'el reintento tenía que cubrir el hueco');
+  assert.equal(guardadoEnParcial + finished.data.result.generation.totalCreated, 13,
+    'entre el lote parcial y el reintento salen los trece, sin repetir ninguno');
   assert.deepEqual((await read(base + '/types/pending')).data.types, []);
   assert.equal(await prisma.testScenario.count({ where: { projectId: existing.id } }), 1);
   const scenarioPath = '/' + fresh.id + '/scenarios';
@@ -739,6 +769,13 @@ test('los siete tipos se guardan juntos y el lote entero sigue pendiente si un t
   assert.equal(cases.find(item => item.id === extraScenario.id).caseCode, null);
   assert.equal(cases.find(item => item.requirement?.externalKey === 'HU-3').caseCode, 'TC-ACC-001');
   assert.ok(quality.data.every(item => /^TC-CAT-/.test(item.caseCode)));
+  // Si el reintento volviera a pedirle casos a un tipo ya completo, aquí
+  // aparecerían monitores y auditorías duplicados: los agentes de calidad no
+  // deduplican por su cuenta.
+  assert.equal(await prisma.monitor.count({ where: { projectId: fresh.id } }), trasParcial.monitors);
+  assert.equal(await prisma.performanceAudit.count({ where: { projectId: fresh.id } }), trasParcial.performance);
+  assert.equal(await prisma.loadTest.count({ where: { projectId: fresh.id } }), trasParcial.load);
+  assert.equal(await prisma.uxAudit.count({ where: { projectId: fresh.id } }), trasParcial.ux);
   const catalogCodes = cases.map(item => item.caseCode).filter(code => code?.startsWith('TC-CAT-')).sort();
   assert.deepEqual(catalogCodes, Array.from({ length: 12 }, (_, i) => 'TC-CAT-' + String(i + 1).padStart(3, '0')));
   assert.equal(await prisma.scenarioModuleSequence.count({ where: { projectId: existing.id } }), 0);
