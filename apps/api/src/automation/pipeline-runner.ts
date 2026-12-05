@@ -10,7 +10,7 @@ import type { PrismaClient } from '@prisma/client';
 import { convertDocument, needsAiFallback, type ConvertedDocument } from './document-converter';
 import { buildReviewPrompt, parseReviewResponse, type ReviewResult } from './review-prompt';
 import { currentScenarioRequirements } from '../documents/document-records';
-import { summarizeGeneration } from './generation-result';
+import { expectedCoverageIds, incompleteGenerationTypes, summarizeGeneration } from './generation-result';
 import { requirementExecutability } from './executability-routing';
 import { saveGeneratedBatch, type GeneratedCase } from './generated-cases';
 import { GENERATION_BATCH_READY } from './generation-stage';
@@ -231,19 +231,31 @@ async function runGenerationPhase(
     ...(previous?.result as Record<string, unknown> ?? {}),
     generation: { selection, ...generation, ...(documentBatch && { coverage: documentBatch.coverage }) },
   };
-  const incompleteTypes = (documentBatch?.requiredTypes ?? selection).some(type => !outcomes.some(outcome => outcome.type === type && outcome.created > 0));
-  if (incompleteTypes || documentBatch?.coverage.missing.length) {
-    const errorCode = batch.length ? 'generation-incomplete' : 'generation-empty';
+  const incompleteTypes = incompleteGenerationTypes(documentBatch?.requiredTypes ?? selection, outcomes);
+  const incomplete = !!incompleteTypes.length || !!documentBatch?.coverage.missing.length;
+  // Hasta ahora cualquier hueco de cobertura descartaba el lote entero: los
+  // casos que SI habian salido se perdian sin llegar a la base, y el usuario
+  // tenia que regenerarlo todo desde cero para volver al mismo sitio.
+  //
+  // Ahora solo se descarta cuando no hay nada que guardar. Con algo generado
+  // se publica lo que hay y el hueco viaja en coverage.missing, que es lo que
+  // Escenarios usa para ofrecer reintentar solo lo que falta. El reintento se
+  // acota solo: readCoveredDocumentSources marca como cubierto lo que ya
+  // tiene escenario, asi que la siguiente corrida no repite ese trabajo.
+  //
+  // El precio, deliberado: un proyecto puede quedarse con cobertura a medias.
+  // Es visible y recuperable, a diferencia de perder el lote.
+  if (incomplete && !batch.length) {
     await prisma.automationJob.update({
       where: { id: claim.id, stage: 'generating' },
       data: {
-        status: 'FAILED', errorCode, completedAt: new Date(),
+        status: 'FAILED', errorCode: 'generation-empty', completedAt: new Date(),
         result: { ...result, generation: {
           ...result.generation, totalCreated: 0, outcomes: generation.outcomes.map(outcome => ({ ...outcome, created: 0 })),
         } } as never,
       },
     });
-    log('WARN', errorCode + ' · ' + outcomes.map(outcome => outcome.type + '=' + outcome.created).join(' '));
+    log('WARN', 'generation-empty · ' + outcomes.map(outcome => outcome.type + '=' + outcome.created).join(' '));
     return;
   }
 
@@ -261,8 +273,13 @@ async function runGenerationPhase(
       if (documentBatch) {
         const stagedIds = new Set(batch.map(candidate => candidate.data.requirementId));
         const latestCoverage = await readCoveredDocumentSources(tx, claim.projectId, scopedVersionIds);
-        const scopedIds = new Set(documentBatch.scopedRequirements.map(requirement => requirement.id));
-        const lost = requirements.filter(requirement => scopedIds.has(requirement.id) && !stagedIds.has(requirement.id)
+        // Este guard detecta una carrera: un requisito que dabamos por
+        // cubierto por un escenario existente y que dejo de estarlo mientras
+        // generabamos. Con el lote parcial hay ademas huecos CONOCIDOS, que
+        // no son una carrera y no pueden tirar el lote: se restan del
+        // conjunto esperado, que es justamente lo que coverage.missing dice.
+        const expectedIds = expectedCoverageIds(documentBatch.scopedRequirements, documentBatch.coverage.missing);
+        const lost = requirements.filter(requirement => expectedIds.has(requirement.id) && !stagedIds.has(requirement.id)
           && !requirement.sources.some(source => latestCoverage.has(documentCoverageKey(source))));
         if (lost.length) {
           await tx.automationJob.update({
@@ -282,11 +299,20 @@ async function runGenerationPhase(
       await saveGeneratedBatch(tx, claim.projectId, batch, requirements);
       await tx.automationJob.update({
         where: { id: claim.id, stage: 'generating' },
-        data: { status: 'COMPLETED', stage: 'generated', errorCode: null, completedAt: new Date(), result: result as never },
+        data: {
+          status: 'COMPLETED', stage: 'generated', completedAt: new Date(), result: result as never,
+          // El lote se publico; 'generation-incomplete' no dice que fallara,
+          // dice que quedaron requisitos sin prueba. Es la senal que lee
+          // Escenarios para ofrecer el reintento de lo que falta.
+          errorCode: incomplete ? 'generation-incomplete' : null,
+        },
       });
       return true;
     }, { timeout: 15000 });
-    if (published) log('INFO', 'generated · ' + outcomes.map(outcome => outcome.type + '=' + outcome.created).join(' '));
+    if (published) log(incomplete ? 'WARN' : 'INFO',
+      (incomplete ? 'generated-incomplete · ' : 'generated · ')
+      + outcomes.map(outcome => outcome.type + '=' + outcome.created).join(' ')
+      + (documentBatch?.coverage.missing.length ? ' · sin prueba=' + documentBatch.coverage.missing.length : ''));
   } catch (error) {
     log('ERROR', 'generation-save-failed: ' + (error instanceof Error ? error.name : 'unknown'));
     await prisma.automationJob.updateMany({
