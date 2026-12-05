@@ -5,6 +5,10 @@
 import { scenarioTestType } from '../document-generation';
 import { isTestType, type AutomationTestType } from '../test-types';
 import { outcomeIssue, type MissingGenerationRequirement } from '../generation-result';
+import {
+  agentAcceptsRequirement, belongsToManualAgent, excludedForExecutability,
+  type NotExecutableRequirement,
+} from '../executability-routing';
 import type { GeneratedCase } from '../generated-cases';
 import type { AgentContext, AgentDeps, AgentOutcome } from './agent-types';
 import { runAvailabilityAgent } from './availability-agent';
@@ -42,7 +46,8 @@ function agentContext(ctx: AgentContext, type: string, limit = true, initial = f
     const versions = requirement.documentVersionIds?.filter(id => !versionIds || versionIds.has(id)) ?? [];
     const key = requirement.externalKey?.toUpperCase();
     const keys = specialized ? versions.flatMap(id => ctx.documentRequirementTypes?.[id]?.[type] ?? []) : [];
-    if (key && keys.includes(key)) declared.push(requirement);
+    if (belongsToManualAgent(type, requirement.executability)) declared.push(requirement);
+    else if (key && keys.includes(key)) declared.push(requirement);
     else if (!keys.length) withoutCategory.push(requirement);
   }
   const applicable = specialized ? [...declared, ...withoutCategory] : pending;
@@ -71,11 +76,19 @@ export async function runSelectedAgents(
 }
 
 async function runAgent(type: string, context: AgentContext, deps: AgentDeps): Promise<AgentOutcome> {
-  if (context.documentTestTypesConfirmed && !context.requirements?.length) {
+  // El eje de ejecutabilidad se aplica aqui porque es el unico punto por el
+  // que pasan todas las rutas: la tanda inicial, las dos de reparacion, el
+  // escalado a manual y el camino sin documentos. A un agente no le llega
+  // nunca un requisito que el analisis ya marco como fuera de su alcance.
+  const scoped = context.requirements
+    ? { ...context, requirements: context.requirements.filter(requirement =>
+        agentAcceptsRequirement(type, requirement.executability)) }
+    : context;
+  if (scoped.documentTestTypesConfirmed && !scoped.requirements?.length) {
     return { type, created: 0, usedFallback: false, model: 'not-called', errors: [] };
   }
   try {
-    return await AGENTS[type](context, deps);
+    return await AGENTS[type](scoped, deps);
   } catch (error) {
     return {
       type, created: 0, usedFallback: true, model: 'rule-based',
@@ -101,7 +114,29 @@ export async function runDocumentAgents(
   const eligible = new Map(coverageOrder.filter(type => selected.includes(type)).map(type =>
     [type, new Set(agentContext(ctx, type, false).requirements?.map(requirement => requirement.id))],
   ));
-  const requiredTypes = selected.filter(type => !ctx.documentGenerationSources?.[type]?.every(source => source.coverageOnly));
+  // Requisitos que ningun agente seleccionado puede tomar porque el analisis
+  // ya dijo que AutoQA no sabe ejecutarlos. No son un fallo de generacion:
+  // son informacion que pertenece a Datos. Contarlos como "sin prueba" es lo
+  // que hacia que un lote entero se descartara por ellos.
+  const notExecutable = new Map<string, NotExecutableRequirement>();
+  for (const requirement of requirements) {
+    const accepted = coverageOrder.some(type => eligible.get(type)?.has(requirement.id)
+      && agentAcceptsRequirement(type, requirement.executability));
+    const reason = excludedForExecutability(requirement, accepted);
+    if (!reason) continue;
+    const { id, title, externalKey, executabilityReason } = requirement;
+    notExecutable.set(id, { id, title, externalKey, reason, detail: executabilityReason ?? null });
+  }
+  const inScope = requirements.filter(requirement => !notExecutable.has(requirement.id));
+  const requiredTypes = selected.filter(type => {
+    if (ctx.documentGenerationSources?.[type]?.every(source => source.coverageOnly)) return false;
+    // Un tipo al que le quitamos todos sus requisitos por ejecutabilidad deja
+    // de ser exigible. Si siguiera siendolo, generaria 0 casos por definicion
+    // y el lote se descartaria por un tipo que no tenia nada que hacer.
+    const typeEligible = eligible.get(type);
+    if (!typeEligible?.size) return true;
+    return inScope.some(requirement => typeEligible.has(requirement.id));
+  });
   const outcomes = new Map<string, AgentOutcome>();
   const failures = new Map<string, MissingGenerationRequirement>();
   const repairAttempted = new Set<AutomationTestType>();
@@ -124,11 +159,12 @@ export async function runDocumentAgents(
 
   function uncovered() {
     const staged = new Set(deps.batch.map(item => item.data.requirementId));
-    return requirements.filter(requirement => !requirement.covered && !staged.has(requirement.id));
+    return inScope.filter(requirement => !requirement.covered && !staged.has(requirement.id));
   }
 
   function agentFor(requirement: typeof requirements[number]) {
-    const available = coverageOrder.filter(type => eligible.get(type)?.has(requirement.id));
+    const available = coverageOrder.filter(type => eligible.get(type)?.has(requirement.id)
+      && agentAcceptsRequirement(type, requirement.executability));
     const key = requirement.externalKey?.toUpperCase() ?? '';
     const declaredType = available.find(type =>
       requirement.documentVersionIds?.some(id => ctx.documentRequirementTypes?.[id]?.[type]?.includes(key)));
@@ -214,11 +250,16 @@ export async function runDocumentAgents(
   return {
     outcomes: selected.map(type => outcomes.get(type) ?? { type, created: 0, model: 'not-called', usedFallback: false, errors: [] }),
     requiredTypes,
-    scopedRequirements: requirements,
+    // Lo que el lote tenia que cubrir, que es contra lo que el runner
+    // comprueba si se perdio cobertura. Los inejecutables no estan: nunca
+    // se pretendio cubrirlos, y contarlos como perdidos descartaria el lote
+    // por la puerta de atras.
+    scopedRequirements: inScope,
     coverage: {
       total: requirements.length,
       missing: uncovered().map(({ id, title, externalKey }): MissingGenerationRequirement => failures.get(id)
         ?? { id, title, externalKey, issue: 'no-cases' }),
+      ...(notExecutable.size ? { notExecutable: [...notExecutable.values()] } : {}),
     },
   };
 }

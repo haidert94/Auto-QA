@@ -125,7 +125,13 @@ export async function currentScenarioRequirements(tx: Prisma.TransactionClient, 
         criteria: { take: 6, orderBy: { id: 'asc' as const }, select: { text: true } },
         sources: includeCoverage && {
           where: { kind: { in: REQUIREMENT_KINDS }, pendingConfirmation: false },
-          select: { versionId: true, locator: true, text: true, clarification: true },
+          select: {
+            versionId: true, locator: true, text: true, clarification: true,
+            // El eje de ejecutabilidad lo usa el enrutado de la generacion
+            // (ver automation/executability-routing). Sin estos dos campos
+            // el juicio del analisis solo se pintaba en Datos.
+            executability: true, executabilityReason: true,
+          },
         },
         scenarios: includeCoverage && { where: { archivedAt: null }, select: { tags: true } },
       },

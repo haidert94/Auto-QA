@@ -11,6 +11,7 @@ import { convertDocument, needsAiFallback, type ConvertedDocument } from './docu
 import { buildReviewPrompt, parseReviewResponse, type ReviewResult } from './review-prompt';
 import { currentScenarioRequirements } from '../documents/document-records';
 import { summarizeGeneration } from './generation-result';
+import { requirementExecutability } from './executability-routing';
 import { saveGeneratedBatch, type GeneratedCase } from './generated-cases';
 import { GENERATION_BATCH_READY } from './generation-stage';
 import { currentReadiness } from '../documents/readiness';
@@ -178,6 +179,7 @@ async function runGenerationPhase(
     : (previous?.result as { review?: ReviewResult } | null)?.review ?? { stories: [] };
   const requirements = analysis.requirements.map(requirement => ({
     ...requirement,
+    ...requirementExecutability(requirement.sources),
     documentVersionIds: requirement.sources.map(source => source.versionId),
     clarified: requirement.sources.some(source => !!source.clarification),
   })).sort((a, b) => Number(b.clarified) - Number(a.clarified));

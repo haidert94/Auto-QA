@@ -1,4 +1,7 @@
 import type { AgentOutcome } from './agents/agent-types';
+import type { NotExecutableRequirement } from './executability-routing';
+
+export type { NotExecutableRequirement };
 
 export type GenerationIssue =
   | 'ai-budget-exhausted'
@@ -15,7 +18,15 @@ export type GenerationIssue =
 
 export type GenerationSummary = {
   totalCreated: number;
-  coverage?: { total: number; missing: MissingGenerationRequirement[] };
+  // `missing` son fallos: habia que generar una prueba y no salio.
+  // `notExecutable` no lo es: el analisis ya habia dicho que AutoQA no
+  // sabe ejecutar ese requisito, asi que no entra en la generacion y no
+  // descarta el lote. Son dos listas porque significan cosas distintas.
+  coverage?: {
+    total: number;
+    missing: MissingGenerationRequirement[];
+    notExecutable?: NotExecutableRequirement[];
+  };
   outcomes: Array<Omit<AgentOutcome, 'errors'> & { errorCount: number; issue?: GenerationIssue }>;
 };
 
