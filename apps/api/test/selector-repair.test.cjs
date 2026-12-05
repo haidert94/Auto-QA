@@ -7,7 +7,7 @@ const { test } = require('node:test');
 const { proposeSelectorRepair } = require('../dist/scenarios/selector-repair-agent');
 
 const SCENARIO_ID = 'esc-1';
-const EXPLORATION = { id: 'exp-7', finishedAt: new Date('2026-11-30T10:00:00.000Z') };
+const EXPLORATION = { kind: 'exploration', id: 'exp-7', finishedAt: new Date('2026-11-30T10:00:00.000Z') };
 
 function lines(...values) {
   return values.join('\n');
@@ -49,7 +49,7 @@ function propose(overrides = {}) {
     source: sourceSteps(),
     failedOrdinal: 2,
     inventory: INVENTORY,
-    exploration: EXPLORATION,
+    inventorySource: EXPLORATION,
     ...overrides,
   });
 }
@@ -102,8 +102,8 @@ test('conserva la ruta del iframe y el ámbito de pestaña del paso reparado', (
 test('la propuesta dice de qué exploración salió el locator', () => {
   const repair = propose();
   assert.ok(repair);
-  assert.equal(repair.exploration.id, 'exp-7');
-  assert.equal(repair.exploration.finishedAt, '2026-11-30T10:00:00.000Z');
+  assert.equal(repair.source.id, 'exp-7');
+  assert.equal(repair.source.finishedAt, '2026-11-30T10:00:00.000Z');
   assert.match(repair.rationale, /exp-7/);
   assert.match(repair.rationale, /2026-11-30T10:00:00\.000Z/);
   // El motivo avisa de que la antigüedad no está acotada: una reparación
@@ -119,16 +119,16 @@ test('el motivo distingue cuál de las dos fuentes resolvió el emparejamiento',
 });
 
 test('una exploración sin fecha de fin lo dice en vez de callarlo', () => {
-  const repair = propose({ exploration: { id: 'exp-8', finishedAt: null } });
+  const repair = propose({ inventorySource: { kind: 'exploration', id: 'exp-8', finishedAt: null } });
   assert.ok(repair);
-  assert.equal(repair.exploration.finishedAt, null);
+  assert.equal(repair.source.finishedAt, null);
   assert.match(repair.rationale, /sin fecha de fin/i);
 });
 
 test('sin identificador de exploración no se propone nada', () => {
   // Una propuesta que no se puede auditar no se emite.
-  assert.equal(propose({ exploration: { id: '', finishedAt: null } }), null);
-  assert.equal(propose({ exploration: { id: '   ', finishedAt: null } }), null);
+  assert.equal(propose({ inventorySource: { kind: 'exploration', id: '', finishedAt: null } }), null);
+  assert.equal(propose({ inventorySource: { kind: 'exploration', id: '   ', finishedAt: null } }), null);
 });
 
 // --- sin inventario --------------------------------------------------------
@@ -165,7 +165,7 @@ test('la afinidad no descarta tokens cortos: pay-now encaja con pay-now-button',
     ],
     failedOrdinal: 2,
     inventory: lines('# /pago', 'click: [data-testid="pay-now-button"]', 'click-text: Cancelar'),
-    exploration: EXPLORATION,
+    inventorySource: EXPLORATION,
   });
   assert.ok(repair, 'pay-now debería encajar con pay-now-button');
   assert.equal(repair.action, 'click: [data-testid="pay-now-button"]');
@@ -190,7 +190,7 @@ test('compartir un token sin contención no basta para emparejar', () => {
     ],
     failedOrdinal: 2,
     inventory: lines('# /panel', 'click: [data-testid="user-settings"]'),
-    exploration: EXPLORATION,
+    inventorySource: EXPLORATION,
   });
   assert.equal(repair, null);
 });
@@ -283,7 +283,7 @@ function clickFixture(stepTwoProse) {
       'click-text: Seguir comprando',
       'click: [data-testid="cupon"]',
     ),
-    exploration: EXPLORATION,
+    inventorySource: EXPLORATION,
   };
 }
 
@@ -351,7 +351,7 @@ test('una propuesta que deja el separador de datos en el objetivo se descarta', 
     // El emparejamiento encaja por afinidad ("pais"), pero el objetivo trae el
     // separador " | " de la DSL: lintPreparedSteps lo marca como error.
     inventory: lines('# /envio', 'fill: [name="pais | ES"]'),
-    exploration: EXPLORATION,
+    inventorySource: EXPLORATION,
   });
   assert.equal(repair, null);
 });
@@ -373,7 +373,7 @@ test('una propuesta que mete un literal con pinta de credencial se descarta', ()
     // Aquí la puerta es la otra: lintGeneratedCode marca hardcoded-secret
     // sobre el spec regenerado.
     inventory: lines('# /acceso', 'fill: [name="token=abc123"]'),
-    exploration: EXPLORATION,
+    inventorySource: EXPLORATION,
   });
   assert.equal(repair, null);
 });

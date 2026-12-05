@@ -942,7 +942,7 @@ export function generateHarnessedSpec(
   const uploadHelper = generateUploadFixtureHelper(collectUploadKinds(scenario.steps));
   if (uploadHelper) lines.push(uploadHelper);
   lines.push(`test('${title}', async ({ page }) => {`);
-  if (target.sharedSteps) lines.push('  locatorStep = undefined;');
+  if (target.sharedSteps) lines.push('  locatorStep = undefined;', '  currentStep = undefined;');
   if (usesTabRegistry(scenario.steps)) lines.push('  ' + TAB_REGISTRY_DECLARATION);
   if (scenario.steps.length === 0) {
     lines.push('  // Escenario sin pasos: nada que ejecutar.');
@@ -950,12 +950,17 @@ export function generateHarnessedSpec(
     for (const step of scenario.steps) {
       if (target.sharedSteps) {
         const action = splitAction(step.action);
+        // locatorStep lo consume la detección de marco, que necesita el
+        // objetivo y no sabe trabajar con un paso ya dentro de un iframe.
+        // currentStep solo lleva el ordinal, sirve para cualquier paso y es
+        // lo que permite proponer reparación de selector dentro de un marco.
         const locator = action && !step.frames && FRAME_LOCATOR_OPERATIONS.includes(action.verb)
           ? JSON.stringify({ step: step.ordinal, kind: action.verb, target: action.rest }) : 'undefined';
         lines.push('  locatorStep = ' + locator + ';');
+        lines.push('  currentStep = ' + step.ordinal + ';');
       }
       lines.push(...generateStepLines(step, '  ', target.sharedSteps));
-      if (target.sharedSteps) lines.push('  locatorStep = undefined;');
+      if (target.sharedSteps) lines.push('  locatorStep = undefined;', '  currentStep = undefined;');
       lines.push('');
     }
   }
