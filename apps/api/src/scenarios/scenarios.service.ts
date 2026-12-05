@@ -9,6 +9,7 @@ import { CreateScenarioDto, ScenarioStepDto, UpdateScenarioDto } from './dto/sce
 import { COMPATIBILITY_SCENARIO_TAG, COMPATIBILITY_SCENARIO_TAGS, isManualScenario, MANUAL_SCENARIO_MESSAGE } from './scenario-tags';
 import { automationSignature, currentAutomation, prepareStoredSteps, prepareWithAgent, type PreparedAutomation } from './automation-agent';
 import { findReusableAutomation } from './scenario-prelude';
+import { DSL_REQUIRED_DATA_VERBS, dslDataHint } from './step-dsl';
 import { hasBlockingIssue, lintGeneratedCode, lintPreparedSteps, summarizeIssues } from './spec-linter';
 import { ASSERTION_INSTRUCTION } from '../automation/agents/agent-types';
 import { generateSharedSteps, generateSpec, hasPlaywrightAssertion, readAutomationSteps, readGeneratorSteps, SHARED_STEPS_FILENAME, suggestedFilename } from './playwright-generator';
@@ -18,6 +19,11 @@ import { readQualityScenarios } from './quality-scenarios';
 import { qualityAutomationFile } from './quality-automation';
 
 type ScenarioForAutomation = Parameters<typeof currentAutomation>[0] & { id: string };
+
+// El verbo de una acción DSL, normalizado como lo normaliza el generador.
+function stepVerb(action: string): string {
+  return action.split(':', 1)[0].trim().toLowerCase();
+}
 
 function renderPlaywright(scenario: ScenarioForAutomation, prepared: PreparedAutomation | null, notice?: string) {
   const steps = prepared?.steps ?? readAutomationSteps(scenario.steps);
@@ -342,10 +348,16 @@ export class ScenariosService {
     if (existing) return renderPlaywright(scenario, existing);
 
     const source = readAutomationSteps(scenario.steps);
-    const missingData = source.filter(step => /^\s*fill(?:-label)?\s*:/i.test(step.action) && typeof step.data !== 'string');
+    // No solo fill: select, select-label, drag-to, upload y open-tab tampoco
+    // tienen código válido sin su dato. Antes caían al mensaje genérico "el
+    // agente no pudo completar la automatización", que no dice qué arreglar.
+    const missingData = source.filter(step => DSL_REQUIRED_DATA_VERBS.has(stepVerb(step.action)) && typeof step.data !== 'string');
     if (missingData.length) {
-      const numbers = missingData.map(step => step.ordinal).join(', ');
-      return renderPlaywright(scenario, null, 'Faltan datos de formulario en los pasos ' + numbers + '.');
+      const detail = missingData.map(step => {
+        const verb = stepVerb(step.action);
+        return step.ordinal + ' (' + verb + ': ' + (dslDataHint(verb) ?? 'dato requerido') + ')';
+      }).join(', ');
+      return renderPlaywright(scenario, null, 'Faltan datos en los pasos ' + detail + '.');
     }
 
     let steps = prepareStoredSteps(source);

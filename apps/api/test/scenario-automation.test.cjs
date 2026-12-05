@@ -173,7 +173,20 @@ test('indica qué paso de formulario carece de datos', async () => {
   const { service } = fixture(async () => assert.fail('La IA no debe inventar un dato'), row);
   const result = await service.preparePlaywright('project', row.id, workspace);
   assert.equal(result.automationId, null);
-  assert.match(result.notice, /Faltan datos de formulario en los pasos 1\./);
+  // El aviso dice qué dato falta, no solo que falta algo: el texto sale del
+  // dataHint de la DSL, así que cada verbo explica lo suyo.
+  assert.match(result.notice, /Faltan datos en los pasos 1 \(fill: valor a escribir\)\./);
+  assert.equal(row.automation, null);
+});
+
+test('el aviso de datos que faltan no es solo para fill', async () => {
+  // select sin su opción generaba selectOption(''), que compila, pasa el
+  // linter y falla en ejecución. Ahora no se genera y el aviso dice cuál es.
+  const row = { ...sample, steps: [{ ordinal: 1, action: 'select: #pais' }] };
+  const { service } = fixture(async () => assert.fail('La IA no debe inventar un dato'), row);
+  const result = await service.preparePlaywright('project', row.id, workspace);
+  assert.equal(result.automationId, null);
+  assert.match(result.notice, /Faltan datos en los pasos 1 \(select: valor de la opción\)\./);
   assert.equal(row.automation, null);
 });
 

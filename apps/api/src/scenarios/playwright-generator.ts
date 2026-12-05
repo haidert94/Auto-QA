@@ -8,6 +8,7 @@
 // inyeccion de codigo. Nunca pegamos texto crudo del usuario en el spec.
 
 import { createHash } from 'node:crypto';
+import { DSL_DATA_VERBS, DSL_REQUIRED_DATA_VERBS, parseDslAction } from './step-dsl';
 import { COMPATIBILITY_SCENARIO_TAGS } from './scenario-tags';
 import { FRAME_DIAGNOSTICS_SOURCE } from './frame-diagnostics-source';
 import {
@@ -68,6 +69,24 @@ function splitAction(raw: string): { verb: string; rest: string } | null {
   if (!verb || !rest) return null;
   return { verb, rest };
 }
+
+// El generador acepta alias históricos que la DSL no lista. Para decidir si un
+// verbo lleva dato hay que mirar el canónico, no el alias.
+const VERB_ALIASES: Record<string, string> = {
+  goto: 'navigate', open: 'navigate', key: 'press',
+  'expect text': 'expect-text', 'expect url': 'expect-url',
+};
+
+function canonicalVerb(verb: string): string {
+  return VERB_ALIASES[verb] ?? verb;
+}
+
+// Teclas aceptadas en el dato de press: un nombre de tecla de Playwright, con
+// modificadores opcionales. Deliberadamente estrecho, y por la misma razón que
+// upload valida su fixture: el dato se interpola en el spec, así que lo que no
+// reconozcamos se queda en un TODO visible en vez de en una llamada que falla
+// en ejecución.
+const PRESS_KEY = /^(?:(?:Control|Shift|Alt|Meta)\+)*(?:[A-Za-z0-9]|F[1-9]|F1[0-2]|Enter|Escape|Tab|Space|Backspace|Delete|Insert|Home|End|PageUp|PageDown|Arrow(?:Up|Down|Left|Right)|Digit[0-9]|Key[A-Z])$/;
 
 const ASSERTION_VERBS = new Set([
   'expect-text', 'expect text', 'expect-url', 'expect url',
@@ -148,12 +167,29 @@ export function readGeneratorSteps(raw: unknown): GeneratorStep[] {
     });
 }
 
+// Rescata el dato que viaja dentro de la propia acción (`verbo: objetivo |
+// dato`), que es la forma que documenta la DSL y la que construye el asistente
+// visual de la web (dsl-step-assistant.tsx).
+//
+// Antes esto solo cubría fill/fill-label. Los otros cinco verbos con dato se
+// quedaban el " | dato" pegado al objetivo y generaban código roto que además
+// pasaba el linter, porque sintácticamente no hay nada que objetar:
+//   press: #buscador | Enter      → keyboard.press('#buscador | Enter')
+//   select: #pais | ES            → locator('#pais | ES').selectOption('')
+//   drag-to: #origen | #destino   → locator('#origen | #destino').dragTo(locator(''))
 export function readAutomationSteps(raw: unknown): GeneratorStep[] {
   return readGeneratorSteps(raw).map(step => {
-    if (typeof step.data === 'string') return step;
-    const match = step.action.match(/^\s*(fill|fill-label):\s*(.+?)\s+\|\s+(.*)$/i);
-    if (!match || !match[2].trim()) return step;
-    return { ...step, action: match[1].toLowerCase() + ': ' + match[2].trim(), data: match[3].trim() };
+    const parsed = parseDslAction(step.action);
+    if (!parsed || !parsed.data || !parsed.target || !DSL_DATA_VERBS.has(parsed.verb)) return step;
+    // El campo `data` explícito manda: lo rellena quien prepara la
+    // automatización con el valor del escenario, y no se sobreescribe. Pero el
+    // objetivo se limpia igual en los dos casos, porque dejarle el " | ..."
+    // pegado convierte el selector en basura.
+    return {
+      ...step,
+      action: parsed.verb + ': ' + parsed.target,
+      data: typeof step.data === 'string' ? step.data : parsed.data,
+    };
   });
 }
 
@@ -178,6 +214,9 @@ function sharedAction(step: GeneratorStep) {
   // al generar la función shared. Un upload es un paso puntual, no se
   // repite bulk, así que no perdemos reuso real.
   if (parsed.verb === 'upload') return null;
+  // press con dato, igual: la tecla se valida contra PRESS_KEY con su valor
+  // literal, y dentro de una función shared el dato es un parámetro.
+  if (canonicalVerb(parsed.verb) === 'press' && step.data) return null;
   // open-tab/close-tab son metapasos del registro de tabs: comparten estado
   // entre sí mediante el Map local del spec. Factorizarlos como shared
   // steps acoplaría ese estado al archivo común, y romperían la relación
@@ -192,21 +231,27 @@ function sharedAction(step: GeneratorStep) {
   // fallbacks forman parte de la identidad del shared step: dos pasos con el
   // mismo verbo+rest pero distintos fallbacks deben generar funciones distintas.
   const fallbacks = step.fallbacks;
-  const key = createHash('sha256').update(JSON.stringify([verb, rest, frames ?? null, fallbacks ?? null])).digest('hex').slice(0, 16);
-  return { verb, rest, frames, fallbacks, name: 'step_' + verb.replace(/-/g, '_') + '_' + key };
+  // hasData también: `press: #q` con tecla y `press: #q` sin ella generan
+  // código distinto, así que no pueden compartir función. Si no entrara en la
+  // clave, la primera que se registrara decidiría por las dos.
+  const hasData = stepUsesData(verb, step.data);
+  const key = createHash('sha256').update(JSON.stringify([verb, rest, frames ?? null, fallbacks ?? null, hasData])).digest('hex').slice(0, 16);
+  return { verb, rest, frames, fallbacks, hasData, name: 'step_' + verb.replace(/-/g, '_') + '_' + key };
 }
 
-function requiresData(verb: string) {
-  // Estos verbos llevan un segundo argumento en step.data:
-  //   fill/fill-label      → valor a escribir
-  //   select/select-label  → valor de la opción (<option value="...">)
-  //   drag-to              → selector CSS del destino
-  //   upload               → "fixture:<kind>" de la whitelist (ver upload-fixtures.ts)
-  //   open-tab             → nombre lógico de la pestaña secundaria (TAB_NAME_PATTERN)
-  return verb === 'fill' || verb === 'fill-label'
-    || verb === 'select' || verb === 'select-label'
-    || verb === 'drag-to' || verb === 'upload'
-    || verb === 'open-tab';
+// ¿Este paso emite código que usa el dato? Quién lleva dato lo decide la DSL
+// (step-dsl.ts), no una lista paralela aquí: eran justo las dos listas
+// desincronizadas lo que dejaba a cinco verbos sin su dato.
+//   fill/fill-label      → valor a escribir
+//   select/select-label  → valor de la opción (<option value="...">)
+//   drag-to              → selector CSS del destino
+//   upload               → "fixture:<kind>" de la whitelist (ver upload-fixtures.ts)
+//   open-tab             → nombre lógico de la pestaña secundaria (TAB_NAME_PATTERN)
+// press y expect-text lo tienen opcional, así que para ellos depende del paso.
+function stepUsesData(verb: string, data: string | null | undefined): boolean {
+  const canonical = canonicalVerb(verb);
+  if (DSL_REQUIRED_DATA_VERBS.has(canonical)) return true;
+  return DSL_DATA_VERBS.has(canonical) && !!data;
 }
 
 export function generateSharedSteps(steps: readonly GeneratorStep[]): string {
@@ -216,10 +261,9 @@ export function generateSharedSteps(steps: readonly GeneratorStep[]): string {
     if (action) actions.set(action.name, action);
   }
   const lines = ["import { expect, type Page } from '@playwright/test';", ''];
-  for (const { name, verb, rest, frames, fallbacks } of [...actions.values()].sort((a, b) => a.name.localeCompare(b.name))) {
-    const hasData = requiresData(verb);
+  for (const { name, verb, rest, frames, fallbacks, hasData } of [...actions.values()].sort((a, b) => a.name.localeCompare(b.name))) {
     lines.push('export async function ' + name + '(page: Page' + (hasData ? ', data: string' : '') + ') {');
-    lines.push(...renderAction(verb, rest, '  ', 'data', frames, fallbacks));
+    lines.push(...renderAction(verb, rest, '  ', hasData ? 'data' : null, frames, fallbacks));
     lines.push('}', '');
   }
   return lines.join('\n');
@@ -250,9 +294,11 @@ export function generateStepLines(step: GeneratorStep, indent: string, shared = 
   // tire el test; la assert del paso ya decide pass/fail.
   const screenshotAfter = `${indent}await ${pageExpr}.screenshot({ path: 'screenshots/step-${step.ordinal}-${verb.replace(/[^a-z0-9]+/gi, '_')}.png', fullPage: false }).catch(() => {});`;
   const implementation = shared ? sharedAction(step) : null;
-  const data = "'" + escapeJsString(step.data ?? '') + "'";
+  // null = este paso no trae dato. Distinto de "''": para press o expect-text
+  // la diferencia decide qué código se emite, no solo con qué argumento.
+  const data = step.data ? "'" + escapeJsString(step.data) + "'" : null;
   if (implementation) {
-    const argument = requiresData(verb) ? ', ' + data : '';
+    const argument = implementation.hasData ? ', ' + (data ?? "''") : '';
     lines.push(indent + 'await steps.' + implementation.name + '(page' + argument + ');');
   } else {
     const action = renderAction(verb, rest, indent, data, step.frames, step.fallbacks, pageExpr);
@@ -269,7 +315,7 @@ export function generateStepLines(step: GeneratorStep, indent: string, shared = 
 // getByText inclusivo (el texto puede ser una sub-cadena de un párrafo);
 // fill-label usa getByLabel. Separar esta pieza permite componer varias con
 // .or() para el fallback de selectores.
-function buildLocatorExpression(verb: string, rest: string, scope: string): string | null {
+function buildLocatorExpression(verb: string, rest: string, scope: string, hasData: boolean): string | null {
   switch (verb) {
     case 'click':
     case 'fill':
@@ -288,9 +334,19 @@ function buildLocatorExpression(verb: string, rest: string, scope: string): stri
     case 'click-text':
     case 'hover-text':
       return scope + ".getByText('" + escapeJsString(rest) + "', { exact: true })";
+    // Con dato, el objetivo es un selector CSS y el texto esperado es el dato.
+    // Sin dato, el objetivo ES el texto (getByText inclusivo: puede ser una
+    // sub-cadena de un párrafo).
     case 'expect-text':
     case 'expect text':
-      return scope + ".getByText('" + escapeJsString(rest) + "')";
+      return hasData
+        ? scope + ".locator('" + escapeJsString(rest) + "')"
+        : scope + ".getByText('" + escapeJsString(rest) + "')";
+    // Sin dato no hay locator: la tecla va en el objetivo y se pulsa donde
+    // esté el foco, así que no hay a qué aplicar .or() ni frameLocator().
+    case 'press':
+    case 'key':
+      return hasData ? scope + ".locator('" + escapeJsString(rest) + "')" : null;
     case 'fill-label':
     case 'select-label':
       return scope + ".getByLabel('" + escapeJsString(rest) + "', { exact: true })";
@@ -322,23 +378,28 @@ function fallbackCompatible(primaryVerb: string, candidateVerb: string): boolean
 // Combina el locator principal con sus fallbacks usando Locator.or() de
 // Playwright. Cada fallback se parsea como su propia acción DSL; si no
 // produce un locator (verbo distinto o no reconocido), se descarta.
-function combinedLocator(verb: string, rest: string, scope: string, fallbacks: string[] | undefined): string | null {
-  const primary = buildLocatorExpression(verb, rest, scope);
+function combinedLocator(verb: string, rest: string, scope: string, fallbacks: string[] | undefined, hasData: boolean): string | null {
+  const primary = buildLocatorExpression(verb, rest, scope, hasData);
   if (!primary || !fallbacks?.length) return primary;
   const extras: string[] = [];
   for (const raw of fallbacks) {
     const parsed = splitAction(raw);
     if (!parsed || !fallbackCompatible(verb, parsed.verb)) continue;
-    const candidate = buildLocatorExpression(parsed.verb, parsed.rest, scope);
+    const candidate = buildLocatorExpression(parsed.verb, parsed.rest, scope, hasData);
     if (candidate) extras.push(candidate);
   }
   return extras.reduce((expr, next) => expr + '.or(' + next + ')', primary);
 }
 
-function renderAction(verb: string, rest: string, indent: string, data: string, frames?: string[], fallbacks?: string[], pageExpr = 'page'): string[] {
+// `data` es null cuando el paso no trae dato, y "'<string escapado>'" (o el
+// identificador 'data' dentro de una función shared) cuando sí. La diferencia
+// importa: press y expect-text emiten código distinto según la tenga.
+function renderAction(verb: string, rest: string, indent: string, data: string | null, frames?: string[], fallbacks?: string[], pageExpr = 'page'): string[] {
   const lines: string[] = [];
+  const hasData = data !== null;
+  const value = data ?? "''";
   const scope = frames?.reduce((parent, selector) => parent + ".frameLocator('" + escapeJsString(selector) + "')", pageExpr) ?? pageExpr;
-  const target = combinedLocator(verb, rest, scope, fallbacks);
+  const target = combinedLocator(verb, rest, scope, fallbacks, hasData);
   switch (verb) {
     case 'navigate':
     case 'goto':
@@ -351,7 +412,7 @@ function renderAction(verb: string, rest: string, indent: string, data: string, 
       break;
     case 'fill':
     case 'fill-label':
-      lines.push(`${indent}await ${target}.fill(${data});`);
+      lines.push(`${indent}await ${target}.fill(${value});`);
       break;
     case 'check':
     case 'uncheck':
@@ -366,11 +427,29 @@ function renderAction(verb: string, rest: string, indent: string, data: string, 
       break;
     case 'press':
     case 'key':
-      lines.push(`${indent}await ${pageExpr}.keyboard.press('${escapeJsString(rest)}');`);
+      // Dos formas, las dos válidas. `press: Enter` pulsa la tecla donde esté
+      // el foco, que es lo que emite el agente. `press: #buscador | Enter` la
+      // pulsa sobre ese elemento, que es lo que enseña el asistente visual y
+      // lo que antes acababa en keyboard.press('#buscador | Enter').
+      if (hasData && target) {
+        const key = stripDataQuotes(value);
+        if (!PRESS_KEY.test(key)) {
+          lines.push(...commentLines('TODO: press requiere una tecla válida en el dato (Enter, Tab, Control+A…), llegó "' + key.slice(0, 80) + '"', indent));
+          break;
+        }
+        lines.push(`${indent}await ${target}.press(${value});`);
+      } else {
+        lines.push(`${indent}await ${pageExpr}.keyboard.press('${escapeJsString(rest)}');`);
+      }
       break;
     case 'expect-text':
     case 'expect text':
-      lines.push(`${indent}await expect(${target}).toBeVisible();`);
+      // Con dato comprueba que ESE elemento contiene ESE texto, que es lo que
+      // promete la DSL ('selector CSS' + 'texto esperado'). toBeVisible() no
+      // afirma nada del contenido, así que esa forma era inexpresable: el
+      // texto esperado se perdía y la aserción comprobaba menos de lo pedido.
+      if (hasData) lines.push(`${indent}await expect(${target}).toContainText(${value});`);
+      else lines.push(`${indent}await expect(${target}).toBeVisible();`);
       break;
     case 'expect-http-ok':
       lines.push(`${indent}expect((await ${pageExpr}.goto('${escapeJsString(rest)}'))?.ok()).toBe(true);`);
@@ -389,12 +468,12 @@ function renderAction(verb: string, rest: string, indent: string, data: string, 
     case 'select':
     case 'select-label':
       // selectOption acepta string (el value del <option>) directamente.
-      lines.push(`${indent}await ${target}.selectOption(${data});`);
+      lines.push(`${indent}await ${target}.selectOption(${value});`);
       break;
     case 'drag-to':
       // Para drag-to el "data" es el selector CSS del destino. Se evalúa
       // como string JS escapado y se pasa a page.locator() dentro de dragTo().
-      lines.push(`${indent}await ${target}.dragTo(${scope}.locator(${data}));`);
+      lines.push(`${indent}await ${target}.dragTo(${scope}.locator(${value}));`);
       break;
     case 'upload': {
       // Seguridad clave: NO interpolamos step.data crudo, lo parseamos como
@@ -402,7 +481,7 @@ function renderAction(verb: string, rest: string, indent: string, data: string, 
       // comentario TODO y no emitimos nada ejecutable — nunca un path.
       // El fixture mismo se materializa como Buffer inline en runtime
       // (ver upload-fixtures.ts), así que el agente no ve ni toca el FS.
-      const kind = parseUploadFixtureData(stripDataQuotes(data));
+      const kind = parseUploadFixtureData(stripDataQuotes(value));
       if (kind) {
         lines.push(`${indent}await ${target}.setInputFiles(autoqaFixture('${kind}'));`);
       } else {
@@ -416,7 +495,7 @@ function renderAction(verb: string, rest: string, indent: string, data: string, 
     case 'open-tab': {
       // El nombre va en data; se interpola literal, así que validamos contra
       // TAB_NAME_PATTERN. Si no cumple, emitimos TODO en vez de spec roto.
-      const tabName = stripDataQuotes(data);
+      const tabName = stripDataQuotes(value);
       if (!TAB_NAME_PATTERN.test(tabName)) {
         lines.push(...commentLines('TODO: open-tab requiere data con un nombre lógico [a-z][a-z0-9_-]{0,30}', indent));
         break;

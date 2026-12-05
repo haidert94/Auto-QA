@@ -6,6 +6,7 @@
 //   - warn: se propaga al usuario como notice; el spec se guarda igual.
 
 import type { GeneratorStep } from './playwright-generator';
+import { DSL_DATA_VERBS } from './step-dsl';
 
 export type LintIssue = { code: string; message: string; severity: 'error' | 'warn' };
 
@@ -37,6 +38,17 @@ export function lintPreparedSteps(steps: GeneratorStep[]): LintIssue[] {
         code: 'absolute-url',
         severity: 'error',
         message: `El paso ${step.ordinal} usa una URL absoluta (${target.slice(0, 80)}). Debe ser relativa a la raíz del proyecto.`,
+      });
+    }
+    // Red de seguridad del contrato de datos: si el separador de la DSL sigue
+    // dentro del objetivo, el dato no llegó a su campo y el selector es basura
+    // (`locator('#pais | ES')`). El spec compila y pasa las demás reglas
+    // —sintácticamente no hay nada que objetar— y falla en ejecución.
+    if (DSL_DATA_VERBS.has(kind.trim().toLowerCase()) && target.includes(' | ')) {
+      issues.push({
+        code: 'data-separator-in-target',
+        severity: 'error',
+        message: `El paso ${step.ordinal} dejó el separador " | " dentro del objetivo (${target.slice(0, 80)}). El dato tiene que ir en su propio campo.`,
       });
     }
     if (typeof step.data === 'string' && /\b(?:password|contrase(?:ñ|n)a|token|secret)\b/i.test(target)
