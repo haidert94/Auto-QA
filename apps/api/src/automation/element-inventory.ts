@@ -142,6 +142,30 @@ export async function latestExplorationInventory(
 const LINE_HINT = /\s+\((?:enlace a |type=)[^)]*\)$/u;
 const INVENTORY_LINE = /^(click|click-text|fill|fill-label):\s*(.+)$/u;
 
+// Verbos que el inventario puede emitir. click/fill llevan selector CSS;
+// click-text/fill-label llevan texto visible o etiqueta.
+export type InventoryVerb = 'click' | 'click-text' | 'fill' | 'fill-label';
+export type InventoryCandidate = { verb: InventoryVerb; target: string };
+
+// Cada línea citable del inventario, con su verbo. Es el parseo base: tanto
+// la validación del generador (inventoryTargets) como el proponedor de
+// reparación de selector (scenarios/selector-repair-agent.ts) salen de aquí,
+// para que haya una sola lectura del formato que escribe formatElementLine.
+// El verbo importa para reparar: dice si el elemento es clickeable o
+// rellenable y si su pista más estable es un selector CSS o la accesibilidad.
+export function inventoryCandidates(context: string | undefined): InventoryCandidate[] {
+  if (!context?.trim()) return [];
+  const candidates: InventoryCandidate[] = [];
+  for (const raw of context.split('\n')) {
+    const match = INVENTORY_LINE.exec(raw.trim());
+    if (!match) continue;
+    const target = match[2].replace(LINE_HINT, '').trim();
+    if (!target) continue;
+    candidates.push({ verb: match[1] as InventoryVerb, target });
+  }
+  return candidates;
+}
+
 export type InventoryTargets = {
   // Objetivos que son selectores CSS (líneas click:/fill:), los únicos que
   // nadie puede deducir de la prosa del caso.
@@ -157,14 +181,9 @@ export type InventoryTargets = {
 // el prompt le ofreció al modelo, incluidos el recorte a `limit` líneas y la
 // deduplicación.
 export function inventoryTargets(context: string | undefined): InventoryTargets | null {
-  if (!context?.trim()) return null;
   const targets: InventoryTargets = { css: new Set(), accessible: new Set() };
-  for (const raw of context.split('\n')) {
-    const match = INVENTORY_LINE.exec(raw.trim());
-    if (!match) continue;
-    const target = match[2].replace(LINE_HINT, '').trim();
-    if (!target) continue;
-    (match[1] === 'click' || match[1] === 'fill' ? targets.css : targets.accessible).add(target);
+  for (const { verb, target } of inventoryCandidates(context)) {
+    (verb === 'click' || verb === 'fill' ? targets.css : targets.accessible).add(target);
   }
   return targets.css.size || targets.accessible.size ? targets : null;
 }
