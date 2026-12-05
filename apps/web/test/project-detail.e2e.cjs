@@ -63,6 +63,11 @@ const qualityFileRequests = [];
 let qualityWaitForPeers = null;
 let qualityReviewKind = null;
 let generationErrorCode = null;
+// El lote parcial: el job termina COMPLETED y con código, porque lo que se
+// generó quedó guardado y solo falta el hueco. No es lo mismo que el
+// 'generation-incomplete' de antes, que venía FAILED y descartaba todo; los
+// dos casos se prueban por separado porque la pantalla tiene que distinguirlos.
+let generationPartialBatch = null;
 let generationTotal = 1;
 const completedDocumentTypes = new Set();
 const pendingFinding = {
@@ -247,6 +252,14 @@ const api = createServer(async (request, response) => {
     })));
   }
   if (path === base + '/automation/' + generationJobId && request.method === 'GET') {
+    if (generationPartialBatch) return send({
+      id: generationJobId, status: 'COMPLETED', stage: 'generated', errorCode: 'generation-incomplete',
+      result: { generation: {
+        totalCreated: generationPartialBatch.created,
+        coverage: { total: 4, missing: generationPartialBatch.missing },
+        outcomes: generationPartialBatch.outcomes,
+      } },
+    });
     if (generationErrorCode === 'generation-incomplete') return send({
       id: generationJobId, status: 'FAILED', stage: 'generating', errorCode: generationErrorCode,
       result: { generation: { totalCreated: 0, outcomes: [
@@ -823,7 +836,58 @@ async function verifyDocumentGenerationConfirmation(page) {
     await expect(modal.getByRole('listitem')).toHaveText(['UX', 'Performance']);
     await cancel.click();
     console.log('PASS un lote incompleto conserva la lista y permite reintentar todos los tipos pendientes.');
+
+    // Y ahora el caso nuevo: la API guarda lo que alcanzó a generar y avisa
+    // del hueco. Aquí no hay error que mostrar —lo generado está en la
+    // lista— sino un aviso y un botón para perseguir solo lo que falta.
+    generationErrorCode = null;
+    generationTotal = 1;
+    generationPartialBatch = {
+      created: 1,
+      outcomes: [
+        { type: 'ux', created: 1, usedFallback: false },
+        { type: 'performance', created: 0, usedFallback: false, issue: 'no-cases' },
+      ],
+      missing: [
+        { id: randomUUID(), externalKey: 'HU-7', title: 'Exportar el histórico de compras', issue: 'no-cases' },
+        { id: randomUUID(), externalKey: 'HU-8', title: 'Avisar cuando el pago expira', issue: 'missing-assertion' },
+      ],
+    };
+    const partialScenario = { ...scenarios[0], id: randomUUID(), title: 'Escenario UX guardado a medias', tags: ['@ux'] };
+    scenarios.push(partialScenario);
+    await generate.click();
+    await confirm.click();
+    const partialNotice = page.getByRole('status').filter({ hasText: 'Se guardó 1 escenario.' });
+    await expect(partialNotice).toContainText('Quedan 2 requisitos sin prueba, y puedes reintentar solo esos.');
+    await expect(page.getByRole('alert').filter({ hasText: 'No se guardó el lote' })).toBeHidden();
+    await expect(page.getByRole('button', { name: partialScenario.title, exact: true })).toBeVisible();
+    await page.locator('summary').filter({ hasText: 'Ver historias y requisitos sin prueba (2)' }).click();
+    await expect(page.getByText('HU-8 · Avisar cuando el pago expira · Las propuestas no tenían una comprobación observable.')).toBeVisible();
+
+    // El reintento no vuelve a pasar por la confirmación: el alcance es el
+    // que el usuario ya aprobó, y es la API la que se salta lo ya cubierto.
+    const beforeRetry = generationRequests.length;
+    generationPartialBatch = null;
+    const retry = page.getByRole('button', { name: 'Generar los 2 que faltan', exact: true });
+    const retried = ['Escenario UX del reintento', 'Escenario performance del reintento'].map(title => ({
+      ...scenarios[0], id: randomUUID(), title, tags: ['@ux'],
+    }));
+    scenarios.push(...retried);
+    await retry.click();
+    await expect(modal).toBeHidden();
+    await expect(page.getByText('Se guardaron 2 escenarios.', { exact: false })).toBeVisible();
+    await expect(retry).toBeHidden();
+    for (const scenario of retried) {
+      await expect(page.getByRole('button', { name: scenario.title, exact: true })).toBeVisible();
+    }
+    assert.deepEqual(
+      generationRequests.slice(beforeRetry).map(entry => [...(entry.types ?? entry.documentTestTypes)].sort()),
+      [['performance', 'ux'], ['performance', 'ux']],
+      'El reintento repite el alcance aprobado; quien decide qué se salta es la API.',
+    );
+    console.log('PASS un lote parcial queda guardado y el reintento persigue solo los requisitos sin prueba.');
   } finally {
+    generationPartialBatch = null;
     documents = original;
     checkScenarioTraceability = false;
     Object.assign(scenarios[0], { requirementId: requirement.id, requirement });

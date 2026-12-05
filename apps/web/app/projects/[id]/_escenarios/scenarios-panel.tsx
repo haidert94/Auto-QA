@@ -252,16 +252,21 @@ export function ScenariosPanel({ project, role }: { project: Project; role?: Org
       // Un lote parcial ya no es un error: lo que se generó está guardado y
       // lo que falta se reintenta sin rehacer lo demás. Antes esto llegaba
       // como "no se guardó el lote" y era literal — se perdía todo.
-      if (done.errorCode === 'generation-incomplete') {
+      //
+      // Se exige COMPLETED, no solo el código: la web y la API se despliegan
+      // por separado, así que durante una ventana de despliegue esta pantalla
+      // puede hablar con una API anterior, que marca el job FAILED y sí
+      // descarta el lote. Ahí el mensaje viejo es el verdadero, y decir
+      // "se guardaron 0 escenarios, reintenta los que faltan" sería mentir.
+      if (done.errorCode === 'generation-incomplete' && done.status === 'COMPLETED') {
         setError('');
         setMissingCoverage(missing);
         const saved = generation?.totalCreated ?? 0;
         setGenerateNotice([
           saved === 1 ? 'Se guardó 1 escenario.' : 'Se guardaron ' + saved + ' escenarios.',
-          missing.length
-            ? 'Quedan ' + missing.length + (missing.length === 1 ? ' requisito' : ' requisitos')
-              + ' sin prueba, y puedes reintentar solo esos.'
-            : 'Faltaron casos válidos para uno o más tipos de prueba.',
+          missing.length === 1 ? 'Queda 1 requisito sin prueba, y puedes reintentar solo ese.'
+            : missing.length ? 'Quedan ' + missing.length + ' requisitos sin prueba, y puedes reintentar solo esos.'
+              : 'Faltaron casos válidos para uno o más tipos de prueba.',
           details, reference,
         ].filter(Boolean).join(' '));
         return;
@@ -461,7 +466,9 @@ export function ScenariosPanel({ project, role }: { project: Project; role?: Org
       </details>
       {canGenerate && lastTypes && <button type="button" disabled={generating}
         onClick={() => void generate(lastTypes)}>
-        {generating ? 'Generando…' : 'Generar los ' + missingCoverage.length + ' que faltan'}
+        {generating ? 'Generando…'
+          : missingCoverage.length === 1 ? 'Generar el que falta'
+            : 'Generar los ' + missingCoverage.length + ' que faltan'}
       </button>}
     </div>}
     {notExecutable.length > 0 && <details className="scenario-message">
