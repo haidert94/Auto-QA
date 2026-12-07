@@ -78,7 +78,7 @@
     "@aws-sdk/client-s3": "^3.1181.0",
     "@axe-core/playwright": "^4.10.1",
     "@playwright/test": "^1.65.1",
-    "@prisma/client": "^6.9.0",
+    "@prisma/client": "^7.10.1",
     "chrome-launcher": "^1.2.3",
     "exceljs": "^4.4.0",
     "lighthouse": "^12.8.2",
