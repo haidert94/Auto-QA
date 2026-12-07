@@ -77,7 +77,7 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1181.0",
     "@axe-core/playwright": "^4.10.1",
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.65.2",
     "@prisma/client": "^6.9.0",
     "chrome-launcher": "^1.2.3",
     "exceljs": "^4.4.0",
